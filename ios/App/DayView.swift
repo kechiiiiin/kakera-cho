@@ -362,9 +362,10 @@ struct DayView: View {
     private func hourRow(_ r: HourRow, photoList: [TimelinePhoto], numbers: [String: Int]) -> some View {
         switch r {
         case .photos(let ps):
-            DayPhotoStrip(photos: ps, numbers: numbers,
-                          onOpen: { p in viewer = ViewerStart(photos: photoList, index: photoList.firstIndex(of: p) ?? 0) },
-                          onHide: { hidePhoto($0) })
+            // 地図の番号はまとまりに1つ（行の id で引く。個々の写真の id では引かない）
+            PhotoGroupView(photos: ps, number: numbers[r.id],
+                           onOpen: { p in viewer = ViewerStart(photos: photoList, index: photoList.firstIndex(of: p) ?? 0) },
+                           onHide: { hidePhoto($0) })
         case .item(let item):
             row(item, number: numbers[item.id])
         }

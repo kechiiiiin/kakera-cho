@@ -205,7 +205,7 @@ enum BashoGeocoder {
 
 // MARK: - きょうの一覧（時の段・C 丸「時間の帳」）
 
-/// 時の段の一行: 一つの項目か、同じ時の中で続けて撮った写真の並び（横に並べる）
+/// 時の段の一行: 一つの項目か、写真の「まとまり」（2026-11-29「写真をもっと大きく」）
 enum HourRow: Identifiable, Hashable {
     case item(TimelineItem)
     case photos([TimelinePhoto])
@@ -224,7 +224,7 @@ enum HourRow: Identifiable, Hashable {
         }
     }
 
-    /// 時刻の全体（「08:40」「終日」）。画面には時と分に分けて出し、読み上げと UI テストはこちらで探す
+    /// 時刻の全体（「08:40」「終日」）。まとまりは最初の1枚の時刻。画面には時と分に分けて出し、読み上げと UI テストはこちらで探す
     var timeLabel: String {
         switch self {
         case .item(let i): return i.timeLabel
@@ -236,6 +236,13 @@ enum HourRow: Identifiable, Hashable {
     var minuteLabel: String {
         if case .item(let i) = self, i.isAllDay { return "" }
         return String(JST.time(date).suffix(2))
+    }
+
+    /// 段の見出し（「08」「終日」）。まとまりは最初の1枚の時刻で段が決まる（段をまたいでまとまることもある。
+    /// 例: 11:58 と 12:02 が1つのまとまりなら「11」の段に1行）
+    var hourLabel: String {
+        if case .item(let i) = self, i.isAllDay { return "終日" }
+        return String(JST.time(date).prefix(2))
     }
 }
 
@@ -267,23 +274,38 @@ extension DayPage {
         }
     }
 
-    /// 並べた一覧を時ごとの段にする。終日の予定は先頭の「終日」の段。同じ時の中で続けて並ぶ写真は一つの行にまとめる
-    /// （間にかけら等が挟まれば分ける＝時刻の順を崩さない）
+    /// 同じ「まとまり」にする決まり（2026-11-29「写真をもっと大きく」）: 直前の写真との間が10分以内 かつ
+    /// 撮影位置が150m以内（どちらかに位置が無ければ時間だけで判断）。PHAsset が無くてもテストできるよう素のデータで受ける
+    static func samePhotoGroup(prevAt: Date, prevLocation: CLLocation?, at: Date, location: CLLocation?) -> Bool {
+        guard abs(at.timeIntervalSince(prevAt)) <= 10 * 60 else { return false }
+        guard let prevLocation, let location else { return true }
+        return prevLocation.distance(from: location) <= 150
+    }
+
+    /// 続けて並ぶ写真を「まとまり」にした一覧（時の段に分ける前）。間にかけら・予定などが挟まれば分ける
+    /// （時刻の順を崩さない。今の「同じ時の中で続けて撮った分を横に並べる」を置き換えた）
+    static func rows(_ items: [TimelineItem]) -> [HourRow] {
+        var rows: [HourRow] = []
+        for item in items {
+            if case .photo(let p) = item, case .photos(let ps)? = rows.last, let last = ps.last,
+               samePhotoGroup(prevAt: last.shownAt, prevLocation: last.location, at: p.shownAt, location: p.location) {
+                rows[rows.count - 1] = .photos(ps + [p])
+            } else if case .photo(let p) = item {
+                rows.append(.photos([p]))
+            } else {
+                rows.append(.item(item))
+            }
+        }
+        return rows
+    }
+
+    /// 並べた一覧を時ごとの段にする。終日の予定は先頭の「終日」の段。まとまりは最初の1枚の時刻で段が決まる
     static func hours(_ items: [TimelineItem]) -> [HourBlock] {
         var blocks: [HourBlock] = []
-        for item in items {
-            let label = item.isAllDay ? "終日" : String(JST.time(item.date).prefix(2))
+        for row in rows(items) {
+            let label = row.hourLabel
             if blocks.last?.label != label { blocks.append(HourBlock(label: label, rows: [])) }
-            let b = blocks.count - 1
-            if case .photo(let p) = item {
-                if case .photos(let ps)? = blocks[b].rows.last {
-                    blocks[b].rows[blocks[b].rows.count - 1] = .photos(ps + [p])
-                } else {
-                    blocks[b].rows.append(.photos([p]))
-                }
-            } else {
-                blocks[b].rows.append(.item(item))
-            }
+            blocks[blocks.count - 1].rows.append(row)
         }
         return blocks
     }
@@ -368,31 +390,101 @@ struct DayItemRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("yotei-\(y.yotei.title)")
         case .photo:
-            EmptyView() // 写真は DayPhotoStrip（同じ時の中で横に並べる）
+            EmptyView() // 写真は PhotoGroupView（まとまりにして横に並べる）
         }
     }
 }
 
-/// 同じ時の中で続けて撮った写真の並び（角丸の絵・左から時刻順・幅に収まらなければ折り返す）。
-/// 押すと全画面、右上の薄い × で外す、地図の番号は左下、別の日から足した写真は撮った日を下に添える
-struct DayPhotoStrip: View {
+/// 写真の「まとまり」（2026-11-29「写真をもっと大きく」）: 一覧の本文の列いっぱいに大きく出す。
+///   1枚: 幅いっぱい・4:3（中央で切る）／2枚: 正方形を横に2枚／3枚: 左に大きい正方形＋右に正方形2枚を縦に／
+///   4枚以上: 2×2（5枚目からは4枚目に「+n」を薄い墨の膜で重ねる）
+/// 時刻（段の時・分）はまとまりの最初の1枚。押すとその写真から全画面（PhotoViewer・その日の写真を全部送れる）。
+/// 右上の小さな × はその1枚だけ外す（まとまりの × ではない）。地図の番号はまとまりの左下に1つ。
+/// 絵の読み込みは見えている分だけ・大きさに合った解像度で（AssetThumb が実寸の px で requestImage する）
+struct PhotoGroupView: View {
     let photos: [TimelinePhoto]
-    let numbers: [String: Int]
+    /// 地図の番号（まとまりに1つ。位置のある写真が無ければ無し）
+    let number: Int?
     let onOpen: (TimelinePhoto) -> Void
     let onHide: (TimelinePhoto) -> Void
 
-    static let side: CGFloat = 56
+    private static let gap: CGFloat = 4
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.side, maximum: Self.side), spacing: 6, alignment: .leading)],
-                  alignment: .leading, spacing: 6) {
-            ForEach(photos, id: \.ref) { p in thumb(p) }
+        GeometryReader { g in
+            content(width: g.size.width)
+                .frame(width: g.size.width, height: g.size.height, alignment: .top)
+        }
+        .frame(height: height(for: rowWidth))
+        .overlay(alignment: .bottomLeading) {
+            if let number {
+                PinNumber(number: number, size: 15).padding(6).accessibilityIdentifier("rowNumber-\(number)")
+            }
         }
     }
 
-    private func thumb(_ p: TimelinePhoto) -> some View {
-        let item = TimelineItem.photo(p)
-        return AssetThumb(asset: p.asset, side: Self.side)
+    /// 本文の列の幅（きょうの一覧の並び: 外の余白 20pt×2・時の列 38pt・分の列 22pt・中身の左の余白 8pt を引いたもの）。
+    /// GeometryReader の二度測りだとレイジーな一覧の中で高さが 0 のまま固まることがあったので、決まった幅から計算する
+    private var rowWidth: CGFloat {
+        max(0, UIScreen.main.bounds.width - 20 * 2 - 38 - 22 - 8)
+    }
+
+    @ViewBuilder
+    private func content(width: CGFloat) -> some View {
+        switch photos.count {
+        case 0:
+            EmptyView()
+        case 1:
+            tile(photos[0], w: width, h: width * 3 / 4)
+        case 2:
+            let t = side2(width)
+            HStack(spacing: Self.gap) {
+                tile(photos[0], w: t, h: t)
+                tile(photos[1], w: t, h: t)
+            }
+        case 3:
+            let big = side3Big(width), small = side3Small(width)
+            HStack(spacing: Self.gap) {
+                tile(photos[0], w: big, h: big)
+                VStack(spacing: Self.gap) {
+                    tile(photos[1], w: small, h: small)
+                    tile(photos[2], w: small, h: small)
+                }
+            }
+        default:
+            let t = side2(width)
+            VStack(spacing: Self.gap) {
+                HStack(spacing: Self.gap) {
+                    tile(photos[0], w: t, h: t)
+                    tile(photos[1], w: t, h: t)
+                }
+                HStack(spacing: Self.gap) {
+                    tile(photos[2], w: t, h: t)
+                    tile(photos[3], w: t, h: t, extra: photos.count - 4)
+                }
+            }
+        }
+    }
+
+    private func side2(_ width: CGFloat) -> CGFloat { max(0, (width - Self.gap) / 2) }
+    /// 3枚: 左の正方形を x とすると右の小さな正方形は (x-gap)/2。全体の幅 W = x + gap + (x-gap)/2 を x について解く
+    private func side3Big(_ width: CGFloat) -> CGFloat { max(0, (2 * width - Self.gap) / 3) }
+    private func side3Small(_ width: CGFloat) -> CGFloat { max(0, (side3Big(width) - Self.gap) / 2) }
+
+    private func height(for width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 0 }
+        switch photos.count {
+        case 0: return 0
+        case 1: return width * 3 / 4
+        case 2: return side2(width)
+        case 3: return side3Big(width)
+        default: return side2(width) * 2 + Self.gap
+        }
+    }
+
+    /// 一枚。extra > 0 なら薄い墨の膜に「+n」を重ねる（4枚目・5枚目以降がある日）
+    private func tile(_ p: TimelinePhoto, w: CGFloat, h: CGFloat, extra: Int = 0) -> some View {
+        AssetThumb(asset: p.asset, width: w, height: h)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.line, lineWidth: Theme.hairline))
             .contentShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
@@ -400,19 +492,14 @@ struct DayPhotoStrip: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("写真 \(JST.time(p.shownAt))")
             .accessibilityIdentifier("photoThumb-\(p.ref)")
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let n = numbers[item.id] {
-                        PinNumber(number: n, size: 15).accessibilityIdentifier("rowNumber-\(n)")
-                    }
-                    if p.added, let taken = p.takenAt {
-                        // 別の日に撮って足した写真は、撮った日を小さく添える
-                        Text(JST.shortDate(taken)).font(Theme.mono(9)).foregroundStyle(.white)
-                            .padding(.horizontal, 5).padding(.vertical, 0.5)
-                            .background(.black.opacity(0.5), in: Capsule())
-                    }
+            .overlay(alignment: .topLeading) {
+                // 別の日に撮って足した写真は、撮った日を小さく添える
+                if p.added, let taken = p.takenAt {
+                    Text(JST.shortDate(taken)).font(Theme.mono(9)).foregroundStyle(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 0.5)
+                        .background(.black.opacity(0.5), in: Capsule())
+                        .padding(4)
                 }
-                .padding(4)
             }
             .overlay(alignment: .topTrailing) {
                 Button { onHide(p) } label: {
@@ -425,10 +512,21 @@ struct DayPhotoStrip: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("消す")
-                .accessibilityIdentifier("delete-\(item.id)")
+                .accessibilityIdentifier("delete-photo-\(p.ref)")
+            }
+            .overlay {
+                if extra > 0 {
+                    ZStack {
+                        Theme.ink.opacity(0.45)
+                        Text("+\(extra)").font(Theme.gothic(16, weight: .semibold)).foregroundStyle(.white)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    .allowsHitTesting(false)
+                }
             }
     }
 }
+
 
 /// 段の一行の組み立て: 左に時（段の最初の行だけ）・分、右に中身。段の頭に罫1本
 struct HourRowFrame<Content: View>: View {

@@ -9,7 +9,7 @@ import SwiftUI
 /// 地図のピン（一覧の行と同じ番号）
 struct ChizuPin: Identifiable, Hashable {
     let number: Int
-    /// 一覧の行の id（TimelineItem.id）
+    /// 一覧の行の id（TimelineItem.id・写真はまとまりの id「photos-最初の1枚の ref」）
     let itemID: String
     let lat: Double
     let lng: Double
@@ -20,13 +20,21 @@ struct ChizuPin: Identifiable, Hashable {
 }
 
 enum Chizu {
-    /// 一覧の並び（時刻順）のまま、座標のある行に 1 から番号を振る。
+    /// 一覧の並び（時刻順）のまま、座標のある行に 1 から番号を振る。写真はまとまりに1つ
+    /// （まとまりの中で最初に位置のある写真。2026-11-29「写真をもっと大きく」）。
     /// 予定は位置が無くても場所の文字をジオコーディングした座標（geocoded・場所の文字 → 座標）があれば使う
     static func pins(_ items: [TimelineItem], geocoded: [String: GeoPoint] = [:]) -> [ChizuPin] {
         var out: [ChizuPin] = []
-        for item in items {
-            guard let (p, title) = point(item, geocoded: geocoded) else { continue }
-            out.append(ChizuPin(number: out.count + 1, itemID: item.id, lat: p.lat, lng: p.lng, title: title))
+        for row in DayPage.rows(items) {
+            switch row {
+            case .item(let item):
+                guard let (p, title) = point(item, geocoded: geocoded) else { continue }
+                out.append(ChizuPin(number: out.count + 1, itemID: item.id, lat: p.lat, lng: p.lng, title: title))
+            case .photos(let ps):
+                guard let first = ps.first(where: { $0.location != nil }), let l = first.location else { continue }
+                out.append(ChizuPin(number: out.count + 1, itemID: row.id, lat: l.coordinate.latitude, lng: l.coordinate.longitude,
+                                     title: "写真 \(JST.time(first.shownAt))"))
+            }
         }
         return out
     }
@@ -36,9 +44,8 @@ enum Chizu {
         case .basho(let b):
             guard let lat = b.lat, let lng = b.lng else { return nil }
             return (GeoPoint(lat: lat, lng: lng), b.name)
-        case .photo(let p):
-            guard let l = p.location else { return nil }
-            return (GeoPoint(l.coordinate), "写真 \(JST.time(p.shownAt))")
+        case .photo:
+            return nil // 写真は rows() で .photos のまとまりになるので、ここには来ない（まとまりは呼び出し側で扱う）
         case .yotei(let y):
             if let l = y.yotei.location { return (GeoPoint(l.coordinate), y.yotei.title) }
             if let name = y.yotei.locationName, let g = geocoded[name] { return (g, y.yotei.title) }

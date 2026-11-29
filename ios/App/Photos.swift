@@ -55,27 +55,35 @@ final class PhotoMaterials {
     }
 }
 
-/// 端末の写真の小さな絵
+/// 端末の写真の小さな絵。正方形は `side` で、縦横が違う絵（きょうの一覧の写真のまとまり）は `width`/`height` で
 struct AssetThumb: View {
     let asset: PHAsset
-    var side: CGFloat
+    var width: CGFloat
+    var height: CGFloat
     @State private var image: UIImage?
     @Environment(\.displayScale) private var displayScale
+
+    init(asset: PHAsset, side: CGFloat) { self.init(asset: asset, width: side, height: side) }
+    init(asset: PHAsset, width: CGFloat, height: CGFloat) {
+        self.asset = asset
+        self.width = width
+        self.height = height
+    }
 
     var body: some View {
         ZStack {
             Rectangle().fill(Theme.line)
             if let image { Image(uiImage: image).resizable().scaledToFill() }
         }
-        .frame(width: side, height: side)
+        .frame(width: width, height: height)
         .clipped()
-        .task(id: asset.localIdentifier) {
+        .task(id: "\(asset.localIdentifier)@\(Int(width))x\(Int(height))") {
             let opts = PHImageRequestOptions()
             opts.deliveryMode = .opportunistic
             opts.isNetworkAccessAllowed = true
             opts.resizeMode = .fast
-            let px = side * displayScale
-            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: px, height: px), contentMode: .aspectFill, options: opts) { img, _ in
+            let px = CGSize(width: width * displayScale, height: height * displayScale)
+            PHImageManager.default().requestImage(for: asset, targetSize: px, contentMode: .aspectFill, options: opts) { img, _ in
                 if let img { Task { @MainActor in image = img } }
             }
         }

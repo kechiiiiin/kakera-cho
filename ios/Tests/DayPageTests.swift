@@ -273,4 +273,41 @@ final class DayPageTests: XCTestCase {
         let status = [materialStatus("vault-log", status: "error"), materialStatus("ambient", status: "error")]
         XCTAssertEqual(MinatoMaterials.errors(status).map(\.source), ["ambient"])
     }
+
+    // MARK: 写真のまとまり（2026-11-29「写真をもっと大きく」）
+    // ⚠️ PHAsset は public な初期化が無く（Photos ライブラリの取得でしか作れない）TimelinePhoto を直に組み立てられないので、
+    //    まとまりの決め方の核（samePhotoGroup）だけを素のデータ（Date・CLLocation）で確かめる。
+    //    間にかけら・予定が挟まれば分ける・段をまたぐ、は rows()/hours() の作りそのもの（写真を含まない
+    //    testHoursGroupsByHourWithAllDayFirst と同じ道筋: .photo 以外は常に新しい行になるので構造上分かれる）
+
+    private func loc(_ lat: Double, _ lng: Double) -> CLLocation { CLLocation(latitude: lat, longitude: lng) }
+
+    func testSamePhotoGroupWithinTimeAndDistance() {
+        let a = date("2026-11-27T10:00:00+09:00")
+        // 9分後・約90m → 同じまとまり
+        XCTAssertTrue(DayPage.samePhotoGroup(prevAt: a, prevLocation: loc(35.0, 139.0),
+                                              at: a.addingTimeInterval(9 * 60), location: loc(35.0, 139.001)))
+    }
+
+    func testSamePhotoGroupBreaksOnTime() {
+        let a = date("2026-11-27T10:00:00+09:00")
+        // 10分ぴったりは同じ、10分1秒は分ける（位置は同じ）
+        XCTAssertTrue(DayPage.samePhotoGroup(prevAt: a, prevLocation: loc(35.0, 139.0), at: a.addingTimeInterval(10 * 60), location: loc(35.0, 139.0)))
+        XCTAssertFalse(DayPage.samePhotoGroup(prevAt: a, prevLocation: loc(35.0, 139.0), at: a.addingTimeInterval(10 * 60 + 1), location: loc(35.0, 139.0)))
+    }
+
+    func testSamePhotoGroupBreaksOnDistance() {
+        let a = date("2026-11-27T10:00:00+09:00")
+        // 時間は近くても（1分後）150m を超える位置なら分ける（約1.1km）
+        XCTAssertFalse(DayPage.samePhotoGroup(prevAt: a, prevLocation: loc(35.0, 139.0), at: a.addingTimeInterval(60), location: loc(35.01, 139.0)))
+    }
+
+    func testSamePhotoGroupWithoutLocationJudgesByTimeOnly() {
+        let a = date("2026-11-27T10:00:00+09:00")
+        // どちらかに位置が無ければ時間だけで判断（10分以内ならまとめる）
+        XCTAssertTrue(DayPage.samePhotoGroup(prevAt: a, prevLocation: nil, at: a.addingTimeInterval(5 * 60), location: loc(35.0, 139.0)))
+        XCTAssertTrue(DayPage.samePhotoGroup(prevAt: a, prevLocation: loc(35.0, 139.0), at: a.addingTimeInterval(5 * 60), location: nil))
+        XCTAssertTrue(DayPage.samePhotoGroup(prevAt: a, prevLocation: nil, at: a.addingTimeInterval(5 * 60), location: nil))
+        XCTAssertFalse(DayPage.samePhotoGroup(prevAt: a, prevLocation: nil, at: a.addingTimeInterval(11 * 60), location: nil))
+    }
 }
