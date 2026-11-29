@@ -1,5 +1,5 @@
 #!/bin/bash
-# ビルドの前に Mac の混み具合を見る（make doctor・make app / shot / unit-sim / shots の前に自動で呼ぶ）。
+# ビルドの前に Mac の混み具合を見る（make doctor・make app / shot / sim / unit-sim / archive の前に自動で呼ぶ）。
 # 2026-11-29 の計測: ビルドが 7〜10分かかっていた主な原因はコードではなくメモリ不足だった（別作業の whisper 17GB・
 # Resolve・Chrome・シミュレータが 24GB を取り合い、コンパイラは CPU 2〜18% で待たされていた）。空いていれば 1行変更は約30秒。
 # スワップの「使用量」は一度追い出された分が残るだけなので見ない。2秒間の出し入れ（解凍・スワップイン）で混雑を判定する。

@@ -68,9 +68,8 @@ fi
 xcrun simctl boot "$SIM"
 xcrun simctl bootstatus "$SIM" -b > /dev/null
 retry xcrun simctl addmedia "$SIM" "$FIX"/media/*.jpg
-# 写真は simctl で grant しない（iOS 26 では TCC に許可と書いてもアプリからは未決定・拒否に見える）。5 の最後に
-# UI テスト FixtureSetup がアプリの許可ダイアログで「フルアクセスを許可」を押す
-retry xcrun simctl privacy "$SIM" reset photos $BUNDLE
+# 写真の許可は与えない（iOS 26 では simctl の grant がアプリに効かない。許可ダイアログを押していた UI テストは
+# 2026-11-30 に UI テストごとやめた）。make shot では写真は並ばない（予定・軌跡・かけらは並ぶ）
 retry xcrun simctl privacy "$SIM" grant calendar $BUNDLE
 
 fi
@@ -95,8 +94,6 @@ xcrun simctl terminate "$SIM" $BUNDLE 2>/dev/null || true
 echo "軌跡 $DAY: ${n} 点・2026-11-25: ${nl} 点・2026-11-26: ${ns} 点"
 [ "$n" -ge 24 ] && [ "$nl" -ge 40 ] && [ "$ns" -ge 30 ] || { echo "❌ 軌跡が入りきりませんでした" >&2; exit 1; }
 
-say "写真のフルアクセスをアプリの許可ダイアログで与える（UI テスト FixtureSetup）"
-make -C "$IOS" --no-print-directory shots-one T=FixtureSetup SIM="$SIM" | { grep -E "passed|failed|error:" || true; }
 [ "$was_up" = 1 ] || "$IOS/scripts/dev.sh" down
 
 date '+%Y-%m-%d %H:%M' > "$FIX/.ready"
