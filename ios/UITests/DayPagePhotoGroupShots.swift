@@ -1,66 +1,22 @@
 import XCTest
 
 /// きょうの一覧の写真の「まとまり」（2026-11-29「写真をもっと大きく・横幅いっぱい・同じ時間と場所の写真はまとめ、
-/// 枚数に応じてサイズ調整」）を実画面で通す。build/photos2-media（make.swift で作る・simctl addmedia で入れる）の
-/// 2026-11-08 に 1・2・3・4・6枚のまとまりを置き、それぞれの大きさ・番号・「+2」の重なりを目で見る。
+/// 枚数に応じてサイズ調整」）を実画面で通す。make fixture の擬似写真の 2026-11-08 に 1・2・3・4・6枚のまとまりがある。
+/// その日を -kakeraDate で開き、それぞれの大きさ・番号・「+2」の重なりを目で見る。
 /// スクリーンショットは TEST_RUNNER_KAKERA_SHOTS に photos2-*.png で書く
-final class DayPagePhotoGroupShots: XCTestCase {
-    private var app: XCUIApplication!
-    private var shots: URL?
-    private let day = "2026-11-08"
+final class DayPagePhotoGroupShots: KakeraUITestCase {
+    override class var shotPrefix: String { "photos2" }
 
     override func setUp() {
-        continueAfterFailure = false
-        app = XCUIApplication()
-        app.launchArguments = ["-kakeraBaseURL", "http://127.0.0.1:4321", "-minatoBaseURL", "http://127.0.0.1:8793",
-                               "-kakeraResetPhotoAdds"]
-        if let dir = ProcessInfo.processInfo.environment["KAKERA_SHOTS"] { shots = URL(fileURLWithPath: dir) }
-        app.launch()
-    }
-
-    private func shot(_ name: String) {
-        let png = XCUIScreen.main.screenshot().pngRepresentation
-        let a = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
-        a.name = name
-        a.lifetime = .keepAlways
-        add(a)
-        if let shots { try? png.write(to: shots.appendingPathComponent("photos2-\(name).png")) }
-    }
-
-    private func any(_ pred: String, _ arg: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: pred, arg)).firstMatch
-    }
-
-    private func photo(_ hhmm: String) -> XCUIElement { any("label == %@", "写真 \(hhmm)") }
-
-    private func scrollToShow(_ e: XCUIElement, up: Bool = true) {
-        for _ in 0..<14 where !(e.exists && e.isHittable) { up ? app.swipeUp() : app.swipeDown() }
-    }
-
-    private func waitFor(_ seconds: TimeInterval = 20, _ cond: @escaping () -> Bool) -> Bool {
-        let end = Date().addingTimeInterval(seconds)
-        while Date() < end {
-            if cond() { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-        }
-        return cond()
-    }
-
-    private func allowPhotosIfAsked() {
-        let ask = app.buttons["allowTimelinePhotos"]
-        if ask.waitForExistence(timeout: 10) {
-            ask.tap()
-            let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            let full = sb.buttons.matching(NSPredicate(format: "label CONTAINS 'フル' OR label CONTAINS 'Full' OR label CONTAINS 'すべて'")).firstMatch
-            if full.waitForExistence(timeout: 10) { full.tap() }
-        }
+        super.setUp()
+        launch(date: Fixture.photoGroupDay)
     }
 
     func testPhotoGroups() throws {
-        app.goToDay(day)
-        XCTAssertTrue(app.buttons["dayTitle"].waitForExistence(timeout: 30))
         allowPhotosIfAsked()
         XCTAssertTrue(waitFor(30) { self.photo("09:00").exists }, "写真が並ぶ")
+        // 1枚のまとまりは幅いっぱい（画面の幅の8割より広い）
+        XCTAssertGreaterThan(photo("09:00").frame.width, app.frame.width * 0.8, "1枚は幅いっぱい")
         sleep(1)
         shot("1-top-g1")
 

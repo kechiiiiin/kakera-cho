@@ -14,15 +14,3 @@ extension XCUIApplication {
         buttons[label].firstMatch.tap()
     }
 }
-
-extension XCUIApplication {
-    /// 月カレンダーからその日へ（日付が変わっても同じ日を開けるように。今月か前の月まで）
-    func goToDay(_ d: String) {
-        XCTAssertTrue(buttons["dayTitle"].waitForExistence(timeout: 30))
-        buttons["dayTitle"].tap()
-        let cell = buttons["cal-\(d)"]
-        if !cell.waitForExistence(timeout: 10) { buttons["prevMonth"].tap() }
-        XCTAssertTrue(cell.waitForExistence(timeout: 10), "月カレンダーに \(d)")
-        cell.tap()
-    }
-}

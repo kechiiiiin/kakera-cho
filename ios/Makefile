@@ -18,8 +18,9 @@
 #                   書く欄に入れて触らずに出すと1文字も変わらないことを XCTest で確かめる
 #   make sim        シミュレータ向けにビルドだけ通す（Team ID 不要・アドホック署名・arm64 だけ）
 #   make run-local  シミュレータ Kakera-iPhone で起動し、ローカルの Worker（かけら帳 :4321・港 :8793）に向ける
-#   make shots / shots-photos / shots-events / shots-chizu / shots-tsuki / shots-kiseki / shots-c2
-#                   UI テスト（XCUITest・Kakera-iPhone）。⚠️ 日付に依存して落ちるもの・今の画面に合っていないものが残っている（未整理）
+#   make shots-all  UI テストを全部（XCUITest・配布前だけ）。make fixture → make dev-up の後に。Kakera-Fixture と検証用のサーバーに向け、
+#                   開く日は各テストが -kakeraDate で固定する。1つずつは shots / shots-photos / shots-groups / shots-events /
+#                   shots-chizu / shots-tsuki / shots-kiseki / shots-c2、または make shots-one T=DayPageShots[/testDayPage]
 #   make run-local-minato-prod  かけら帳はローカル・港は本番（読むだけ。トークンはアプリのキーチェーンに入っていること）
 #   make archive    TestFlight 向けアーカイブ（Release・自動署名）。サービストークンをこの Mac のキーチェーンから埋め込む
 #   make export-testflight  .ipa を build/export/ に書き出す（送らない）
@@ -49,7 +50,7 @@ KC_SERVICE ?= kakera-token
 SECRETS = Secrets.xcconfig
 
 .PHONY: fixture dev-up dev-down dev-status down doctor sim-reaper-plist install-sim-reaper uninstall-sim-reaper shot unit unit-sim app shots shots-photos shots-events shots-chizu \
-	shots-tsuki shots-kiseki shots-c2 generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload \
+	shots-tsuki shots-kiseki shots-c2 shots-groups shots-one shots-all require-dev generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload \
 	export-testflight release require-team require-asc-key require-sim FORCE
 
 # ---------------- 生成とビルド（変わったときだけ） ----------------
@@ -173,70 +174,81 @@ run-local: sim
 	xcrun simctl install "$(PHONE_SIM)" $(APP)
 	xcrun simctl launch --terminate-running-process "$(PHONE_SIM)" $(BUNDLE) -kakeraBaseURL $(LOCAL_KAKERA) -minatoBaseURL $(LOCAL_MINATO)
 
-# ---------------- UI テスト（今までどおり・Kakera-iPhone・ローカルのサーバーが要る） ----------------
-# 写真の許可は先に与えておく（許可の確認が出ると操作が止まる）。KAKERA_SHOTS は TEST_RUNNER_ で UI テストへ渡る
-shots: generate
-	@mkdir -p build
-	@xcrun simctl list devices | grep -q "$(PHONE_SIM) (" || xcrun simctl create "$(PHONE_SIM)" "$(PHONE_TYPE)" > /dev/null
-	@xcrun simctl boot "$(PHONE_SIM)" 2>/dev/null || true
-	-@xcrun simctl privacy "$(PHONE_SIM)" grant photos $(BUNDLE) 2>/dev/null
-	@set -o pipefail; TEST_RUNNER_KAKERA_SHOTS="$(CURDIR)/build" xcodebuild -project $(PROJECT) -scheme KakeraShots \
-	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- \
-	  -only-testing:KakeraUITests/DayPageShots test 2>&1 | tee build/shots.log | grep -E "(error):|XCTAssert|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+# ---------------- UI テスト（XCUITest・配布前にまとめて） ----------------
+# 向け先は make fixture の検証用の環境だけ: シミュレータ Kakera-Fixture・make dev-up で立てたかけら帳 :4321・港 :8793。
+# 開く日は各テストが -kakeraDate で固定する（今日の日付に左右されない）。テストの中で D1 を入れ替えない（足したもの・外した印だけ後始末）。
+# 一度だけ build-for-testing し（UI テストか App が変わったときだけ）、test-without-building で回す。KAKERA_SHOTS は TEST_RUNNER_ で渡る
+UITEST_SRC := $(shell find UITests -type f 2>/dev/null)
+SHOTS_XCB  = xcodebuild -project $(PROJECT) -scheme KakeraShots $(DEST) -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=-
+SHOTS_RUN  = TEST_RUNNER_KAKERA_SHOTS="$(CURDIR)/build" $(SHOTS_XCB) -parallel-testing-enabled NO test-without-building
+SHOTS_GREP = grep -E "(error):|XCTAssert|Test Case .*(passed|failed)|Executed [0-9]+ tests|TEST (EXECUTE )?(SUCCEEDED|FAILED)"
+PRIV       = xcrun simctl privacy "$(SIM)"
 
-# 写真は検証用のもの（撮影日時と位置を EXIF に入れた JPEG・build/stage2-media/*.jpg）。シミュレータのライブラリに足す
-shots-photos: generate
-	@mkdir -p build
-	@xcrun simctl list devices | grep -q "$(PHONE_SIM) (" || xcrun simctl create "$(PHONE_SIM)" "$(PHONE_TYPE)" > /dev/null
-	@xcrun simctl boot "$(PHONE_SIM)" 2>/dev/null || true
-	@test -f build/stage2-media/.added || { xcrun simctl addmedia "$(PHONE_SIM)" build/stage2-media/*.jpg && touch build/stage2-media/.added; }
-	-@xcrun simctl privacy "$(PHONE_SIM)" reset photos $(BUNDLE) 2>/dev/null
-	@set -o pipefail; TEST_RUNNER_KAKERA_SHOTS="$(CURDIR)/build" xcodebuild -project $(PROJECT) -scheme KakeraShots \
-	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- \
-	  -only-testing:KakeraUITests/DayPagePhotoShots test 2>&1 | tee build/shots-photos.log | grep -E "(error):|XCTAssert|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+require-dev:
+	@curl -s -o /dev/null --max-time 20 "$(LOCAL_KAKERA)/api/kakera?date=2026-11-27" || { echo "❌ かけら帳（:4321）が動いていません。先に make dev-up"; exit 1; }
+	@curl -s -o /dev/null --max-time 20 $(LOCAL_MINATO)/ || { echo "❌ 港（:8793）が動いていません。先に make dev-up"; exit 1; }
+	@xcrun simctl list devices booted | grep -q "$(SIM) (" || { xcrun simctl boot "$(SIM)"; xcrun simctl bootstatus "$(SIM)" -b > /dev/null; }
 
-# 予定は DEBUG の起動引数で検証用のカレンダー「かけら帳の検証」に入れる。許可 → 拒否の順に2回回す
-SHOTS_TEST = TEST_RUNNER_KAKERA_SHOTS="$(CURDIR)/build" xcodebuild -project $(PROJECT) -scheme KakeraShots \
-	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=-
-shots-events: generate
+build/.shots-built: $(PROJECT)/project.pbxproj $(APP_SRC) $(UITEST_SRC) | require-sim
 	@mkdir -p build
-	@xcrun simctl boot "$(PHONE_SIM)" 2>/dev/null || true
-	-@xcrun simctl privacy "$(PHONE_SIM)" reset calendar $(BUNDLE) 2>/dev/null
-	@set -o pipefail; $(SHOTS_TEST) -only-testing:KakeraUITests/DayPageEventShots/testEvents test 2>&1 | tee build/shots-events.log | \
-	  grep -E "(error):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
-	-@xcrun simctl privacy "$(PHONE_SIM)" revoke calendar $(BUNDLE) 2>/dev/null
-	@set -o pipefail; $(SHOTS_TEST) -only-testing:KakeraUITests/DayPageEventShots/testDenied test 2>&1 | tee build/shots-events-denied.log | \
-	  grep -E "(error):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+	@scripts/doctor.sh
+	@set -o pipefail; $(SHOTS_XCB) build-for-testing 2>&1 | tee build/shots-build.log | grep -E '(error|warning):|TEST BUILD (SUCCEEDED|FAILED)' | grep -v 'SUCCEEDED' || true
+	@grep -q 'TEST BUILD SUCCEEDED' build/shots-build.log || { echo "❌ UI テストのビルドに失敗（build/shots-build.log）"; exit 1; }
+	@touch $@
 
-shots-chizu: generate
-	@mkdir -p build
-	@xcrun simctl boot "$(PHONE_SIM)" 2>/dev/null || true
-	-@xcrun simctl privacy "$(PHONE_SIM)" reset location $(BUNDLE) 2>/dev/null
-	-@xcrun simctl privacy "$(PHONE_SIM)" grant calendar $(BUNDLE) 2>/dev/null
-	-@xcrun simctl privacy "$(PHONE_SIM)" grant photos $(BUNDLE) 2>/dev/null
-	@set -o pipefail; $(SHOTS_TEST) -only-testing:KakeraUITests/DayPageChizuShots test 2>&1 | tee build/shots-chizu.log | \
-	  grep -E "(error):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+# shots-one T=DayPageShots（クラスか クラス/テスト）: 1つだけ回す
+shots-one: build/.shots-built require-dev
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/$(T) 2>&1 | tee build/shots-one.log | $(SHOTS_GREP)
 
-shots-tsuki: generate
-	@mkdir -p build
-	@xcrun simctl boot "$(PHONE_SIM)" 2>/dev/null || true
-	@set -o pipefail; $(SHOTS_TEST) -only-testing:KakeraUITests/DayPageTsukiShots test 2>&1 | tee build/shots-tsuki.log | \
-	  grep -E "(error):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+# 1日のページの一覧・場所とかけらの追加と削除（stage1-*.png）
+shots: build/.shots-built require-dev
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/DayPageShots 2>&1 | tee build/shots.log | $(SHOTS_GREP)
 
-shots-kiseki: generate
-	@mkdir -p build
-	@xcrun simctl boot "$(PHONE_SIM)" 2>/dev/null || true
-	@set -o pipefail; $(SHOTS_TEST) -only-testing:KakeraUITests/DayPageKisekiShots test 2>&1 | tee build/shots-kiseki.log | \
-	  grep -E "(error):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+# 写真（stage2-*.png）。許可を取り消して理由の案内から許可する道も通し、最後に許可へ戻す
+shots-photos: build/.shots-built require-dev
+	-@$(PRIV) reset photos $(BUNDLE) 2>/dev/null
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/DayPagePhotoShots 2>&1 | tee build/shots-photos.log | $(SHOTS_GREP); \
+	  r=$$?; $(PRIV) grant photos $(BUNDLE); exit $$r
 
-shots-c2: generate
-	@mkdir -p build
-	@xcrun simctl boot "$(PHONE_SIM)" 2>/dev/null || true
-	@test -f build/stage2-media/.added || { xcrun simctl addmedia "$(PHONE_SIM)" build/stage2-media/*.jpg && touch build/stage2-media/.added; }
-	-@xcrun simctl privacy "$(PHONE_SIM)" grant calendar $(BUNDLE) 2>/dev/null
-	-@xcrun simctl privacy "$(PHONE_SIM)" grant photos $(BUNDLE) 2>/dev/null
-	@set -o pipefail; $(SHOTS_TEST) -only-testing:KakeraUITests/DayPageC2Shots test 2>&1 | tee build/shots-c2.log | \
-	  grep -E "(error):|XCTAssert|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+# 写真のまとまり（photos2-*.png）
+shots-groups: build/.shots-built require-dev
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/DayPagePhotoGroupShots 2>&1 | tee build/shots-groups.log | $(SHOTS_GREP)
+
+# 予定（stage3-*.png）: 取り消し → 許可の道、拒否の画面、最後に許可へ戻す
+shots-events: build/.shots-built require-dev
+	-@$(PRIV) reset calendar $(BUNDLE) 2>/dev/null
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/DayPageEventShots/testEvents 2>&1 | tee build/shots-events.log | $(SHOTS_GREP); \
+	  r=$$?; $(PRIV) revoke calendar $(BUNDLE); \
+	  $(SHOTS_RUN) -only-testing:KakeraUITests/DayPageEventShots/testDenied 2>&1 | tee build/shots-events-denied.log | $(SHOTS_GREP); \
+	  r2=$$?; $(PRIV) grant calendar $(BUNDLE); [ $$r = 0 ] && [ $$r2 = 0 ]
+
+# 地図・訪問（stage4-*.png）。位置の許可は取り消してから（設定の理由 → 使用中のみ → 常に を通す）
+shots-chizu: build/.shots-built require-dev
+	-@$(PRIV) reset location $(BUNDLE) 2>/dev/null
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/DayPageChizuShots 2>&1 | tee build/shots-chizu.log | $(SHOTS_GREP)
+
+# 月カレンダー・検索・書き出し（stage5-*.png・nokibun-*.png）
+shots-tsuki: build/.shots-built require-dev
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/DayPageTsukiShots 2>&1 | tee build/shots-tsuki.log | $(SHOTS_GREP)
+
+# 移動の軌跡（track-*.png）
+shots-kiseki: build/.shots-built require-dev
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/DayPageKisekiShots 2>&1 | tee build/shots-kiseki.log | $(SHOTS_GREP)
+
+# 見た目の刷新 C 丸（c2-*.png・dock2-*.png）
+shots-c2: build/.shots-built require-dev
+	@set -o pipefail; $(SHOTS_RUN) -only-testing:KakeraUITests/DayPageC2Shots 2>&1 | tee build/shots-c2.log | $(SHOTS_GREP)
+
+# 全部（配布前）: 位置の許可を取り消して、拒否の画面（testDenied）以外を1回で回す → カレンダーを拒否にして testDenied → 許可へ戻す。
+# 写真・カレンダーの許可の道（取り消し → 理由 → 許可）は shots-photos / shots-events で通す（ここでは許可済みのまま）
+shots-all: build/.shots-built require-dev
+	-@$(PRIV) reset location $(BUNDLE) 2>/dev/null
+	@start=$$(date +%s); set -o pipefail; \
+	  $(SHOTS_RUN) -skip-testing:KakeraUITests/DayPageEventShots/testDenied 2>&1 | tee build/shots-all.log | $(SHOTS_GREP); r=$$?; \
+	  $(PRIV) revoke calendar $(BUNDLE); \
+	  $(SHOTS_RUN) -only-testing:KakeraUITests/DayPageEventShots/testDenied 2>&1 | tee build/shots-all-denied.log | $(SHOTS_GREP); r2=$$?; \
+	  $(PRIV) grant calendar $(BUNDLE); \
+	  echo "UI テスト全部: $$(( $$(date +%s) - start )) 秒"; [ $$r = 0 ] && [ $$r2 = 0 ]
 
 # 港は本番（minato.kechiiiiin.com・トークン付き）を読む。かけらの書き込みはローカルのかけら帳へ
 run-local-minato-prod: sim
