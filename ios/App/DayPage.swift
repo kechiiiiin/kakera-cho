@@ -1,8 +1,6 @@
 import MapKit
 import Photos
-import PhotosUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 // 1日のページの部品（かけら帳1日のページ設計・段階1〜2）: きょうの一覧（かけら＋場所＋写真を時刻順）・入力欄。
 // 見た目は 2026-11-28 の刷新「C 丸 時間の帳」: 一覧は時ごとの段（左に時、行の左に分）、入力は下の帯（丸い欄・朱の ＋・「…」）。
@@ -257,92 +255,40 @@ struct HourRowFrame<Content: View>: View {
 
 // MARK: - 下の帯（いつも出る・キーボードの上に上がる）
 
-/// 下の帯: 丸い入力欄（中に時刻。押すと変えられる）・朱の丸い ＋・小さな「…」。
-/// 場所と写真は自動で入るので、帯はかけら専用（2026-11-29「下の帯をかけら専用に」）。
-/// ＋ は、文字があれば一覧へかけらを追加、空のままなら書く画面（EditorView）。
-/// 「…」は手で足すときだけのメニュー（場所を足す・写真を足す）。
-/// **追加はボタンだけ**（onSubmit を付けない。日本語入力の確定の Enter で追加しない。欄の Enter は改行）
+/// 下の帯: 丸い欄だけ（中に「かけらを書く」と時刻。時刻は押すと変えられる）。
+/// 場所と写真は自動で入り、手で足す道は無くした。写真を足す・画像のペーストは書く画面（EditorView）から（2026-11-29）。
+/// 欄（時刻のところ以外）を押すと書く画面が開く。帯に直接打ち込む道は無く、キーボードは帯では出ない
 struct EntryDock: View {
     @Binding var at: Date
-    @Binding var text: String
     /// 今日で、時刻をまだ触っていない（欄の時刻は今に付いていく）
     let followsNow: Bool
     let range: ClosedRange<Date>
-    let adding: Bool
-    /// その日を読み終えた（読み終える前は一覧へ足させない）
-    let enabled: Bool
-    /// かけら帳につながる（書く画面・写真・場所）
+    /// かけら帳につながる（書く画面につなげられる）
     let configured: Bool
-    var focused: FocusState<Bool>.Binding
-    @Binding var pickedPhotos: [PhotosPickerItem]
     let onTimeChanged: () -> Void
-    let onAdd: () -> Void
     let onWrite: () -> Void
-    let onAddPlace: () -> Void
-    /// 「…」の「クリップボードの画像を貼る」（PasteButton・許可のダイアログを出さない）。画像が無ければ呼ばれない
-    let onPasteImages: ([NSItemProvider]) -> Void
-
-    @State private var showPhotoPicker = false
-
-    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var canPress: Bool {
-        guard configured, !adding else { return false }
-        return isEmpty || enabled
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             Rule()
-            HStack(alignment: .center, spacing: 8) {
-                moreButton
-                field
-                Button {
-                    if isEmpty { onWrite() } else { onAdd() }
-                } label: {
-                    if adding { ProgressView().tint(Theme.paper).controlSize(.small) } else { Image(systemName: "plus") }
-                }
-                .buttonStyle(RoundAddButtonStyle())
-                .disabled(!canPress)
-                .accessibilityLabel(isEmpty ? "書く" : "追加")
-                .accessibilityIdentifier("entryAdd")
-            }
-            .padding(.horizontal, 14).padding(.top, 9).padding(.bottom, 8)
+            field
+                .padding(.horizontal, 14).padding(.top, 9).padding(.bottom, 8)
         }
         .background(Theme.paper.ignoresSafeArea(edges: .bottom))
-        // 写真ピッカー（「…」の「写真を足す」から）。外した写真なら一覧に戻し、別の日の写真ならこの日の一覧に足す（アップロードはしない）
-        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos, matching: .images, photoLibrary: .shared())
-    }
-
-    /// 手で足すときだけのメニュー（場所と写真は自動で入るので、ここにだけ置く）。小さな丸い灰の枠（Theme のトーン）
-    private var moreButton: some View {
-        Menu {
-            Button("場所を足す", action: onAddPlace).disabled(!configured).accessibilityIdentifier("addPlace")
-            Button("写真を足す") { showPhotoPicker = true }.disabled(!configured).accessibilityIdentifier("addPhotos")
-            // 画像だけのクリップボードを書く画面へ（写真を追加と同じ扱い）。PasteButton は OS が許可を扱うので
-            // 「このアプリにペーストを許可しますか」のダイアログは出ない（勝手に UIPasteboard を読まない）
-            PasteButton(supportedContentTypes: [.image]) { providers in onPasteImages(providers) }
-                .labelStyle(.titleOnly)
-                .disabled(!configured)
-                .accessibilityIdentifier("pasteImages")
-        } label: {
-            Text("…").font(Theme.gothic(15, weight: .medium)).foregroundStyle(Theme.muted)
-                .frame(width: 36, height: 36)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .overlay(Circle().strokeBorder(Theme.line, lineWidth: Theme.hairline))
-        .accessibilityLabel("もっと")
-        .accessibilityIdentifier("entryMore")
     }
 
     private var field: some View {
         HStack(alignment: .center, spacing: 6) {
-            TextField("かけらを書く", text: $text, axis: .vertical)
-            .lineLimit(1...5)
-            .focused(focused)
-            .font(Theme.gothic(15))
-            .foregroundStyle(Theme.ink)
-            .accessibilityIdentifier("entryText")
+            Button(action: onWrite) {
+                Text("かけらを書く")
+                    .font(Theme.gothic(15))
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!configured)
+            .accessibilityIdentifier("entryWrite")
             timeChip
         }
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 6)
@@ -370,56 +316,6 @@ struct EntryDock: View {
                 .accessibilityLabel("時刻 \(JST.time(shown))")
                 .accessibilityIdentifier("entryTime")
         }
-    }
-}
-
-/// 「…」→「場所を足す」で開く小さなシート（.sheet・medium）。時刻（初期値は帯と同じ考え方）と名前を入れる。
-/// 追加の動きは今の場所の追加と同じ（ジオコーディング込み・DayView.addPlace が同じ API を呼ぶ）。
-/// **追加はボタンだけ**（onSubmit を付けない。日本語入力の確定の Enter で追加しない）
-struct AddPlaceSheet: View {
-    @State private var name = ""
-    @State var at: Date
-    let range: ClosedRange<Date>
-    let adding: Bool
-    let onAdd: (String, Date) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    private var isEmpty: Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
-                DatePicker("時刻", selection: $at, in: range, displayedComponents: .hourAndMinute)
-                    .environment(\.timeZone, JST.timeZone)
-                    .environment(\.locale, Locale(identifier: "ja_JP"))
-                    .font(Theme.gothic(15))
-                    .accessibilityIdentifier("addPlaceTime")
-                TextField("場所の名前", text: $name)
-                    .font(Theme.gothic(15))
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.line, lineWidth: Theme.hairline))
-                    .accessibilityIdentifier("addPlaceName")
-                Spacer(minLength: 0)
-            }
-            .padding(20)
-            .navigationTitle("場所を足す")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("やめる") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if adding {
-                        ProgressView()
-                    } else {
-                        Button("足す") { onAdd(name, at) }
-                            .disabled(isEmpty)
-                            .accessibilityIdentifier("addPlaceSubmit")
-                    }
-                }
-            }
-        }
-        .presentationDetents([.medium])
     }
 }
 

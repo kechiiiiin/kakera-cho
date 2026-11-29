@@ -21,20 +21,13 @@ struct DayView: View {
     /// 場所を読み終えた日（読み終える前は入力欄で足させない）
     @State private var loadedDay: String?
     @State private var entryAt = JST.now
-    @State private var entryText = ""
     @State private var entryDay: String?
     /// 下の帯の時刻を手で変えた（変えるまでは、今日なら今の時刻に付いていく）
     @State private var entryTimeTouched = false
-    @State private var adding = false
-    @FocusState private var entryFocused: Bool
-    /// 「…」→「場所を足す」の小さなシート（場所と写真は自動で入るので、手で足すのはここだけ）
-    @State private var showAddPlace = false
-    @State private var addingPlace = false
     /// 一覧から外した写真（D1 の timeline_hidden・kind=photo）。読めなければ空（全部出す）
     @State private var hiddenPhotos: Set<String> = []
     /// 別の日に撮って足した写真（端末の UserDefaults の印から引いたもの）
     @State private var addedAssets: [PHAsset] = []
-    @State private var pickedPhotos: [PhotosPickerItem] = []
     /// 全画面で見ている写真（同じ日の写真を左右で送る）
     @State private var viewer: ViewerStart?
     /// × で消すかけら（念押しのあと消す）
@@ -137,11 +130,6 @@ struct DayView: View {
                 }
             }
             .onChange(of: photos.status) { _, _ in places.load(day: day, assets: photos.assets); addedAssets = Self.fetchAdded(day) }
-            .onChange(of: pickedPhotos) { _, items in
-                guard !items.isEmpty else { return }
-                pickedPhotos = []
-                addPicked(items.compactMap(\.itemIdentifier))
-            }
     }
 
     private var dayPageWithSheets: some View {
@@ -152,11 +140,6 @@ struct DayView: View {
             }
             .sheet(isPresented: $showSettings, onDismiss: { configVersion += 1 }) { SettingsView() }
             .sheet(isPresented: $showMonth) { TsukiSheet(current: day) { day = $0 } }
-            .sheet(isPresented: $showAddPlace) {
-                AddPlaceSheet(at: effectiveEntryAt, range: DayPage.entryRange(day: day), adding: addingPlace) { name, at in
-                    addPlace(name: name, at: at)
-                }
-            }
             .sheet(isPresented: $showSearch) { DaySearchSheet { day = $0 } }
             // 閉じたら、かたちの札が付いた・外れたかけらを読み直す
             .fullScreenCover(item: $web, onDismiss: { Task { await reload() } }) { start in
@@ -473,85 +456,7 @@ struct DayView: View {
         #endif
     }
 
-    /// 「写真を追加」で選んだ写真: 外したものなら印を取って戻す。別の日に撮ったものはこの日の一覧に足す
-    private func addPicked(_ refs: [String]) {
-        let target = day
-        Task {
-            if !photos.canRead { await photos.requestAccess() }
-            guard photos.canRead else {
-                alert = "写真へのアクセスが無いので、写真を一覧に足せません"
-                return
-            }
-            let found = PHAsset.fetchAssets(withLocalIdentifiers: refs, options: nil)
-            var assets: [PHAsset] = []
-            found.enumerateObjects { a, _, _ in assets.append(a) }
-            var missing = refs.count - assets.count
-            for a in assets {
-                let ref = a.localIdentifier
-                if hiddenPhotos.contains(ref) {
-                    do {
-                        try await API.shared.unhide(kind: "photo", ref: ref)
-                        if target == day { hiddenPhotos.remove(ref) }
-                    } catch {
-                        alert = "写真を戻せませんでした: \(error.localizedDescription)"
-                    }
-                } else if let d = a.creationDate, JST.dayKey(d) != target {
-                    PhotoAdds.add(ref, on: target)
-                } else if a.creationDate == nil {
-                    missing += 1
-                }
-                // その日に撮って外していない写真は、もう一覧にある
-            }
-            guard target == day else { return }
-            addedAssets = Self.fetchAdded(target)
-            if missing > 0 { Toast.shared.say("見えない写真がありました（限定アクセスの外・撮影日時なし）") }
-        }
-    }
-
     // MARK: 追加・削除
-
-    /// 下の帯の追加。かけらの本文そのまま POST /api/kakera（帯はかけら専用・2026-11-29）
-    private func addEntry() {
-        let target = day
-        let text = entryText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !adding else { return }
-        let at = effectiveEntryAt
-        adding = true
-        Task {
-            defer { adding = false }
-            do {
-                let k = try await API.shared.createKakera(id: ULID.make(), body: text, writtenAt: JST.writtenAt(at))
-                if target == day { kakera.append(k) }
-                guard target == day else { return }
-                entryText = ""
-                entryAt = DayPage.defaultEntryDate(day: day, items: timeline)
-                entryTimeTouched = false
-            } catch {
-                alert = "追加できませんでした: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    /// 「…」→「場所を足す」で入れた場所。端末で座標を引いてから POST /api/place（今の場所の追加と同じ動き）
-    private func addPlace(name: String, at: Date) {
-        let target = day
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
-        guard !trimmed.isEmpty, !addingPlace else { return }
-        addingPlace = true
-        Task {
-            defer { addingPlace = false }
-            do {
-                let coordinate = await BashoGeocoder.coordinate(for: trimmed)
-                let b = try await API.shared.createBasho(id: ULID.make(), at: JST.writtenAt(at), name: trimmed, coordinate: coordinate)
-                if target == day { basho.append(b) }
-                if coordinate == nil { Toast.shared.say("位置は見つかりませんでした（名前だけ残しました）") }
-                guard target == day else { return }
-                showAddPlace = false
-            } catch {
-                alert = "追加できませんでした: \(error.localizedDescription)"
-            }
-        }
-    }
 
     /// かけらの ×（念押しのあと）。直す画面の「消す」と同じ DELETE /api/kakera/:id
     private func removeKakera(_ k: Kakera) {
@@ -584,16 +489,12 @@ struct DayView: View {
         return min(max(at, range.lowerBound), range.upperBound)
     }
 
-    /// 下の帯（いつも出る・キーボードの上に上がる）。空のまま ＋ なら書く画面を帯の時刻で開く
+    /// 下の帯（いつも出る）。欄を押すと書く画面を帯の時刻で開く（帯にはキーボードを出さない）
     private var entryDock: some View {
-        EntryDock(at: $entryAt, text: $entryText, followsNow: isToday && !entryTimeTouched,
-                  range: DayPage.entryRange(day: day), adding: adding, enabled: loadedKakera && loadedDay == day,
-                  configured: configured, focused: $entryFocused, pickedPhotos: $pickedPhotos,
+        EntryDock(at: $entryAt, followsNow: isToday && !entryTimeTouched,
+                  range: DayPage.entryRange(day: day), configured: configured,
                   onTimeChanged: { entryTimeTouched = true },
-                  onAdd: { addEntry() },
-                  onWrite: { entryFocused = false; draft = .new(at: effectiveEntryAt) },
-                  onAddPlace: { showAddPlace = true },
-                  onPasteImages: { pasteImages($0) })
+                  onWrite: { draft = .new(at: effectiveEntryAt) })
     }
 
     // MARK: 港の材料
@@ -682,32 +583,6 @@ struct DayView: View {
             busy = nil
             d.body = KakeraBody.appendingPhotos("", urls)
             draft = d
-        }
-    }
-
-    /// 下の帯の「…」→ クリップボードの画像を貼る（PasteButton から渡される）。写真を上げ、写真の記法を本文に入れた
-    /// 書きかけを開く（「写真を追加」＝ makeFromPhotos と同じ扱い。時刻はいま・PHAsset が無いので「かけらにした」印は付かない）
-    private func pasteImages(_ providers: [NSItemProvider]) {
-        guard !providers.isEmpty else { return }
-        let d = Draft.new(at: JST.now)
-        Task {
-            var urls: [String] = []
-            for (i, p) in providers.enumerated() {
-                busy = "写真を上げています（\(i + 1)/\(providers.count)）"
-                do {
-                    let data = try await MarkdownEditorController.loadImageData(p)
-                    let jpeg = try JPEG.make(from: data)
-                    urls.append(try await API.shared.uploadPhoto(jpeg: jpeg, kakeraId: d.id, writtenAt: d.photoWrittenAt, n: i + 1))
-                } catch {
-                    busy = nil
-                    alert = "写真を上げられませんでした: \(error.localizedDescription)"
-                    return
-                }
-            }
-            busy = nil
-            var d2 = d
-            d2.body = KakeraBody.appendingPhotos("", urls)
-            draft = d2
         }
     }
 

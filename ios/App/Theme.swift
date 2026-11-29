@@ -233,21 +233,6 @@ struct LinkButtonStyle: ButtonStyle {
     }
 }
 
-/// 朱の塗りの丸い ＋（1日のページの下の帯だけ。C 丸の .go）
-struct RoundAddButtonStyle: ButtonStyle {
-    var side: CGFloat = 40
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: side * 0.45, weight: .light))
-            .foregroundStyle(Theme.paper)
-            .frame(width: side, height: side)
-            .background(Theme.accent, in: Circle())
-            .contentShape(Circle())
-            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.35)
-    }
-}
-
 // MARK: - 札（丸い札）
 
 /// 丸い札（「予定」「場所」「日記あり」など）。1pt の罫の枠と小さな字。accent なら朱の枠と字
