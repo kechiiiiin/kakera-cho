@@ -48,7 +48,7 @@ ARCHIVE = build/Kakera.xcarchive
 KC_SERVICE ?= kakera-token
 SECRETS = Secrets.xcconfig
 
-.PHONY: fixture dev-up dev-down dev-status down doctor shot unit unit-sim app shots shots-photos shots-events shots-chizu \
+.PHONY: fixture dev-up dev-down dev-status down doctor sim-reaper-plist install-sim-reaper uninstall-sim-reaper shot unit unit-sim app shots shots-photos shots-events shots-chizu \
 	shots-tsuki shots-kiseki shots-c2 generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload \
 	export-testflight release require-team require-asc-key require-sim FORCE
 
@@ -94,6 +94,30 @@ down:
 # Mac の混み具合（メモリの出し入れ・多く持っているもの・同時に動く重い処理）。app / shot / sim / unit-sim / shots の前にも自動で出る
 doctor:
 	@scripts/doctor.sh
+# 放置されたシミュレータを止める見張りを launchd に入れる（Mac 全体・5分ごと・一度入れれば以後ずっと）。ログは ~/Library/Logs/sim-reaper.log
+# 自動モードでは常駐の登録が止まるので、入れるのは啓輔さんの手で1回: make -C ~/work/kakera-cho/ios install-sim-reaper
+REAPER_PLIST ?= $(HOME)/Library/LaunchAgents/jp.kechiiiiin.sim-reaper.plist
+sim-reaper-plist:
+	@printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+	  '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+	  '<plist version="1.0"><dict>' \
+	  '<key>Label</key><string>jp.kechiiiiin.sim-reaper</string>' \
+	  '<key>ProgramArguments</key><array><string>/bin/bash</string><string>$(CURDIR)/scripts/sim-reaper.sh</string></array>' \
+	  '<key>StartInterval</key><integer>300</integer>' \
+	  '<key>RunAtLoad</key><true/>' \
+	  '<key>ProcessType</key><string>Background</string>' \
+	  '<key>StandardOutPath</key><string>$(HOME)/Library/Logs/sim-reaper.log</string>' \
+	  '<key>StandardErrorPath</key><string>$(HOME)/Library/Logs/sim-reaper.log</string>' \
+	  '</dict></plist>' > $(REAPER_PLIST)
+	@plutil -lint $(REAPER_PLIST) > /dev/null
+install-sim-reaper: sim-reaper-plist
+	@mkdir -p $(HOME)/Library/Logs
+	-@launchctl bootout gui/$$(id -u)/jp.kechiiiiin.sim-reaper 2>/dev/null
+	@launchctl bootstrap gui/$$(id -u) $(REAPER_PLIST)
+	@sleep 2; launchctl print gui/$$(id -u)/jp.kechiiiiin.sim-reaper > /dev/null && echo "✅ 見張りを入れました（5分ごと・ログ ~/Library/Logs/sim-reaper.log）" || echo "❌ 入っていません"
+uninstall-sim-reaper:
+	-@launchctl bootout gui/$$(id -u)/jp.kechiiiiin.sim-reaper 2>/dev/null
+	@rm -f $(REAPER_PLIST) && echo "見張りを外しました"
 
 shot: build/.app-built
 	@SIM=$(SIM) DATE="$(DATE)" NAME="$(NAME)" ARGS="$(ARGS)" WAIT="$(WAIT)" scripts/shot.sh
@@ -254,6 +278,7 @@ require-asc-key:
 
 ## キーチェーン → Secrets.xcconfig（gitignore）→ generate → archive。値は表示しない。無ければ失敗
 archive: require-team require-asc-key
+	@scripts/doctor.sh
 	@umask 077; \
 	cid=$$(security find-generic-password -s $(KC_SERVICE) -a client-id -w 2>/dev/null) && [ -n "$$cid" ] || { echo "❌ キーチェーンに $(KC_SERVICE) / client-id がありません（Access のサービストークン kakera-ios を入れてください）"; exit 1; }; \
 	sec=$$(security find-generic-password -s $(KC_SERVICE) -a client-secret -w 2>/dev/null) && [ -n "$$sec" ] || { echo "❌ キーチェーンに $(KC_SERVICE) / client-secret がありません"; exit 1; }; \
