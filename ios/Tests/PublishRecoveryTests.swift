@@ -8,6 +8,20 @@ final class PublishRecoveryTests: XCTestCase {
         Nikki(katachiId: "k1", slug: slug, publishedAt: JST.writtenAt(publishedAt), updatedAt: JST.writtenAt(publishedAt))
     }
 
+    func testRewriteUpdatesOnlyUpdatedAtIsPublished() {
+        // 書き足し: published_at は最初の公開の日時のまま、updated_at だけが進む
+        let requestedAt = Date()
+        let n = Nikki(katachiId: "k1", slug: "s", publishedAt: JST.writtenAt(requestedAt.addingTimeInterval(-86400)),
+                      updatedAt: JST.writtenAt(requestedAt.addingTimeInterval(40)))
+        XCTAssertTrue(PublishRecovery.isPublished(n, after: requestedAt))
+    }
+
+    func testSmallClockSkewStillPublished() {
+        // 端末の時計が 30秒進んでいても、公開済みと読む
+        let requestedAt = Date()
+        XCTAssertTrue(PublishRecovery.isPublished(nikki(publishedAt: requestedAt.addingTimeInterval(-30)), after: requestedAt))
+    }
+
     func testPublishedAfterRequestedAtIsPublished() {
         let requestedAt = Date()
         let publishedAt = requestedAt.addingTimeInterval(5)
@@ -16,7 +30,7 @@ final class PublishRecoveryTests: XCTestCase {
 
     func testPublishedBeforeRequestedAtIsNotPublished() {
         let requestedAt = Date()
-        let publishedAt = requestedAt.addingTimeInterval(-5)
+        let publishedAt = requestedAt.addingTimeInterval(-300)
         XCTAssertFalse(PublishRecovery.isPublished(nikki(publishedAt: publishedAt), after: requestedAt))
     }
 
