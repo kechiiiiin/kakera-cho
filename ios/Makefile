@@ -7,6 +7,8 @@
 #   make shot DATE=2026-11-27 [NAME=名前] [ARGS="-kakeraScrollTo map"] [WAIT=秒]
 #                   差分ビルド → 入れ直し → 「今日」を DATE にして開き → build/shot-NAME.png。XCUITest は使わない
 #   make unit       単体テスト。App/Core（画面に依らない決まり）を Mac で直接 swift test（シミュレータを起こさない・十数秒）。make test も同じ
+#   make down       作業の終わりに必ず。検証用のサーバーとシミュレータを止める（起動したままだとメモリを持ち続ける）
+#   make doctor     Mac の混み具合。ビルドの前にも自動で出る。⚠️ が出たら10分待たずに報告して止まる
 #   make unit-sim   今までの単体テスト（Tests/ の XCTest 全部をシミュレータで。UIKit・画面に触る分も入る）。配布前や画面の決まりを直したとき
 #
 # ---- そのほか ----
@@ -46,7 +48,7 @@ ARCHIVE = build/Kakera.xcarchive
 KC_SERVICE ?= kakera-token
 SECRETS = Secrets.xcconfig
 
-.PHONY: fixture dev-up dev-down dev-status shot unit unit-sim app shots shots-photos shots-events shots-chizu \
+.PHONY: fixture dev-up dev-down dev-status down doctor shot unit unit-sim app shots shots-photos shots-events shots-chizu \
 	shots-tsuki shots-kiseki shots-c2 generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload \
 	export-testflight release require-team require-asc-key require-sim FORCE
 
@@ -69,6 +71,7 @@ APP_SRC := $(shell find App -type f 2>/dev/null) project.yml
 
 # アプリだけ（App/ が変わったときだけ xcodebuild を呼ぶ）
 build/.app-built: $(PROJECT)/project.pbxproj $(APP_SRC) | require-sim
+	@scripts/doctor.sh
 	@set -o pipefail; $(XCB) -scheme $(SCHEME) build 2>&1 | tee build/app-build.log | grep -E '(error|warning):|BUILD (SUCCEEDED|FAILED)' | grep -v 'BUILD SUCCEEDED' || true
 	@grep -q 'BUILD SUCCEEDED' build/app-build.log || { echo "❌ ビルドに失敗（build/app-build.log）"; exit 1; }
 	@touch $@
@@ -84,6 +87,13 @@ dev-down:
 	@scripts/dev.sh down
 dev-status:
 	@scripts/dev.sh status
+# 作業の終わりに必ず: 検証用のサーバーを止め、シミュレータも止める（起動したままだと 1台で数GB を持ち続け、次のビルドが詰まる）
+down:
+	@scripts/dev.sh down
+	-@xcrun simctl shutdown "$(SIM)" 2>/dev/null; echo "シミュレータ $(SIM) を止めました"
+# Mac の混み具合（メモリの出し入れ・多く持っているもの・同時に動く重い処理）。app / shot / sim / unit-sim / shots の前にも自動で出る
+doctor:
+	@scripts/doctor.sh
 
 shot: build/.app-built
 	@SIM=$(SIM) DATE="$(DATE)" NAME="$(NAME)" ARGS="$(ARGS)" WAIT="$(WAIT)" scripts/shot.sh
@@ -101,6 +111,7 @@ test: unit
 UNIT_SIM = $(SIM)
 unit-sim: $(PROJECT)/project.pbxproj
 	@mkdir -p build
+	@scripts/doctor.sh
 	@xcrun simctl list devices | grep -q "$(UNIT_SIM) (" || xcrun simctl create "$(UNIT_SIM)" "$(PHONE_TYPE)" > /dev/null
 	@set -o pipefail; xcodebuild -project $(PROJECT) -scheme $(SCHEME) -destination 'platform=iOS Simulator,name=$(UNIT_SIM)' \
 	  -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- -only-testing:KakeraTests test 2>&1 | tee build/test.log | \
@@ -125,6 +136,7 @@ roundtrip: $(PROJECT)/project.pbxproj
 # generic 宛ては既定で x86_64 も作る（1回 150秒・特定端末の build と交互に呼ぶたび作り直し）。ARCHS=arm64 にすると
 # 特定端末（make app・shot・unit-sim）と同じ arm64 の成果物をそのまま使い、作り直さない（2026-11-29 計測: 152秒 → 16秒）
 sim: $(PROJECT)/project.pbxproj
+	@scripts/doctor.sh
 	@set -o pipefail; xcodebuild -project $(PROJECT) -scheme $(SCHEME) \
 	  -destination 'generic/platform=iOS Simulator' -configuration Debug ARCHS=arm64 \
 	  -derivedDataPath build-sim CODE_SIGN_IDENTITY=- build 2>&1 | tee build-sim.log | grep -E '(error|warning):|BUILD (SUCCEEDED|FAILED)'
