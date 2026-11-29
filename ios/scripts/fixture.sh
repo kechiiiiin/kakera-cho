@@ -4,10 +4,12 @@
 #   2. 港の D1: ~/work/minato の migrations → scripts/fixture/minato.sql を ios/build/fixture/minato に
 #   3. 擬似写真: scripts/fixture/photos.swift → ios/build/fixture/media/*.jpg
 #   4. 専用のシミュレータ（Kakera-Fixture）を消して作り直し、写真を入れ、写真・カレンダーの許可を与える
-#   5. アプリを入れ、サーバーを立てて一度起動し、予定（-kakeraSeedEvents）と 11/27 の擬似の軌跡を入れる（UI テストと同じ id）
+#   5. アプリを入れ、サーバーを立てて一度起動し、予定（-kakeraSeedEvents）と 11/27（東京）・11/25・11/26（福岡市内）の擬似の軌跡を入れる（UI テストと同じ id）
 #      5 だけやり直すときは scripts/fixture.sh --seed-only
 # 啓輔さんの .wrangler/state（かけら帳・港とも）は読みも書きもしない（必ず --persist-to で ios/build/fixture の下へ）
 set -euo pipefail
+# set -e で止まるときは、どの行で止まったかを必ず言う（2026-11-29: 軌跡を待つ grep が 0 件で 1 を返し、何も言わずに止まっていた）
+trap 'echo "❌ fixture.sh の ${LINENO} 行目で止まりました（終了コード $?）" >&2' ERR
 
 IOS="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$IOS/.." && pwd)"
@@ -19,9 +21,14 @@ BUNDLE=jp.kechiiiiin.kakera
 APP="$IOS/build-sim/Build/Products/Debug-iphonesimulator/Kakera.app"
 DAY=2026-11-27
 TODAY=2026-11-29
+# 軌跡の日（UI テスト DayPageKisekiShots の Fixture.longTrack / shortTrack と同じ値にする＝同じ点は二重にならない）
+LONG_TRACK="fukuoka-long,40,2026-11-25T09:00:00+09:00,150"
+SHORT_TRACK="fukuoka,30,2026-11-26T10:00:00+09:00,120"
 WRANGLER="$ROOT/node_modules/.bin/wrangler"
 
 say() { printf '\n== %s\n' "$*"; }
+# simctl は作り直した直後のシミュレータで一時的に失敗することがある（2026-11-29: privacy grant が LaunchdSimError 133）。数回やり直す
+retry() { local i; for i in 1 2 3 4 5; do "$@" && return 0; echo "（やり直し $i: $1 $2）" >&2; sleep 3; done; "$@"; }
 
 # 動いている検証用サーバーは D1 を入れ替える前に止める（最後に元の状態へ戻す）
 was_up=0
@@ -60,27 +67,31 @@ else
 fi
 xcrun simctl boot "$SIM"
 xcrun simctl bootstatus "$SIM" -b > /dev/null
-xcrun simctl addmedia "$SIM" "$FIX"/media/*.jpg
-xcrun simctl privacy "$SIM" grant photos $BUNDLE
-xcrun simctl privacy "$SIM" grant calendar $BUNDLE
+retry xcrun simctl addmedia "$SIM" "$FIX"/media/*.jpg
+retry xcrun simctl privacy "$SIM" grant photos $BUNDLE
+retry xcrun simctl privacy "$SIM" grant calendar $BUNDLE
 
 fi
 
 say "アプリを入れて、予定と軌跡を入れる"
 make -C "$IOS" --no-print-directory app SIM="$SIM"
-xcrun simctl install "$SIM" "$APP"
+retry xcrun simctl install "$SIM" "$APP"
 "$IOS/scripts/dev.sh" up
 xcrun simctl launch --terminate-running-process "$SIM" $BUNDLE -kakeraBaseURL http://127.0.0.1:4321 -minatoBaseURL http://127.0.0.1:8793 \
-  -kakeraDate $TODAY -kakeraSeedEvents $DAY -kakeraResetTrack -kakeraFakeTrack "tokyo,24,${DAY}T13:30:00+09:00,170" > /dev/null
-n=0
-for _ in $(seq 1 40); do
-  n=$( { curl -s "http://127.0.0.1:4321/api/track?date=$DAY" || true; } | { grep -o '"lat"' || true; } | wc -l | tr -d ' ')
-  [ "$n" -ge 24 ] && break
+  -kakeraDate $TODAY -kakeraSeedEvents $DAY -kakeraResetTrack -kakeraFakeTrack "tokyo,24,${DAY}T13:30:00+09:00,170" \
+  -kakeraFakeTrack "$LONG_TRACK" -kakeraFakeTrack "$SHORT_TRACK" > /dev/null
+# 点の数（まだ0件でも止まらないように || true。grep が 0 件で 1 を返すと pipefail で代入ごと落ちる）
+points() { { curl -s "http://127.0.0.1:4321/api/track?date=$1" || true; } | { grep -o '"lat"' || true; } | wc -l | tr -d ' '; }
+n=0; nl=0; ns=0
+for _ in $(seq 1 60); do
+  n=$(points $DAY); nl=$(points 2026-11-25); ns=$(points 2026-11-26)
+  [ "$n" -ge 24 ] && [ "$nl" -ge 40 ] && [ "$ns" -ge 30 ] && break
   sleep 1
 done
 sleep 2
 xcrun simctl terminate "$SIM" $BUNDLE 2>/dev/null || true
-echo "軌跡 $DAY: ${n} 点"
+echo "軌跡 $DAY: ${n} 点・2026-11-25: ${nl} 点・2026-11-26: ${ns} 点"
+[ "$n" -ge 24 ] && [ "$nl" -ge 40 ] && [ "$ns" -ge 30 ] || { echo "❌ 軌跡が入りきりませんでした" >&2; exit 1; }
 [ "$was_up" = 1 ] || "$IOS/scripts/dev.sh" down
 
 date '+%Y-%m-%d %H:%M' > "$FIX/.ready"

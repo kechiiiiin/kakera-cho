@@ -16,7 +16,8 @@ WAIT="${WAIT:-4}"
 OUT="$IOS/build/shot-$NAME.png"
 
 xcrun simctl list devices | grep -q "$SIM (" || { echo "❌ シミュレータ $SIM がありません。先に make fixture" >&2; exit 1; }
-curl -s -o /dev/null --max-time 3 http://127.0.0.1:4321/ || { echo "❌ かけら帳（:4321）が動いていません。先に make dev-up" >&2; exit 1; }
+# 生きているかは API で見る（/ は立ち上がり直後の初回の描画に数秒かかり、短い待ちだと動いていないと誤る）
+curl -s -o /dev/null --max-time 20 "http://127.0.0.1:4321/api/kakera?date=$DATE" || { echo "❌ かけら帳（:4321）が動いていません。先に make dev-up" >&2; exit 1; }
 xcrun simctl list devices booted | grep -q "$SIM (" || { xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null; }
 # 状態の帯を揃える（撮るたびに時計や電池が変わらないように）
 xcrun simctl status_bar "$SIM" override --time 21:00 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 2>/dev/null || true
