@@ -110,7 +110,8 @@ final class DayPageShots: KakeraUITestCase {
         let last = rows.element(boundBy: rows.count - 1)
         dragToShow(last)
         last.tap()
-        let confirm = app.buttons["消す"].firstMatch
+        // 念押しの「消す」（行の × も読み上げは「消す」なので、識別子 delete-* のものは除く）
+        let confirm = app.buttons.matching(NSPredicate(format: "label == '消す' AND NOT (identifier BEGINSWITH 'delete-')")).firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         shot("6-confirm-delete")
         confirm.tap()

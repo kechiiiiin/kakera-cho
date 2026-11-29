@@ -15,8 +15,10 @@ final class DayPagePhotoGroupShots: KakeraUITestCase {
     func testPhotoGroups() throws {
         allowPhotosIfAsked()
         XCTAssertTrue(waitFor(30) { self.photo("09:00").exists }, "写真が並ぶ")
-        // 1枚のまとまりは幅いっぱい（画面の幅の8割より広い）
-        XCTAssertGreaterThan(photo("09:00").frame.width, app.frame.width * 0.8, "1枚は幅いっぱい")
+        // 1枚のまとまりは本文の列の幅いっぱい（時刻の列の右・画面の幅の7割ほど）で 4:3
+        let one = photo("09:00").frame
+        XCTAssertGreaterThan(one.width, app.frame.width * 0.68, "1枚は幅いっぱい")
+        XCTAssertEqual(one.height, one.width * 3 / 4, accuracy: 2, "1枚は 4:3")
         sleep(1)
         shot("1-top-g1")
 

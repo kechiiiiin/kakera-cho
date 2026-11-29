@@ -29,7 +29,7 @@ final class DayPagePhotoShots: KakeraUITestCase {
 
         // 撮影時刻の位置: 12:30:40 の写真は 12:30 のかけらより前（同じ分は 写真→かけら）、12:30 より後の 15:05 より前
         let p1230 = photo("12:30")
-        scrollToShow(p1230, times: 8)
+        scrollToShow(p1230)
         let lunch = text("昼ごはん")
         XCTAssertTrue(lunch.exists)
         XCTAssertLessThan(p1230.frame.minY, lunch.frame.minY)
@@ -48,7 +48,7 @@ final class DayPagePhotoShots: KakeraUITestCase {
 
         // × で外す（17:20）
         let p1720 = photo("17:20")
-        scrollToShow(p1720, times: 8)
+        scrollToShow(p1720)
         let x = app.buttons["delete-photo-" + (p1720.identifier.replacingOccurrences(of: "photoThumb-", with: ""))]
         XCTAssertTrue(x.exists)
         x.tap()
@@ -69,7 +69,7 @@ final class DayPagePhotoShots: KakeraUITestCase {
         shot("6c-after-done")
         XCTAssertTrue(waitFor(30) { self.photo("17:20").exists }, "外した 17:20 が戻る")
         // 足した 11/20 の写真（10:10）は一覧の上の方。行は遅延で描くので上へ送って探す
-        scrollToShow(photo("10:10"), up: false, times: 8)
+        scrollToShow(photo("10:10"), up: false)
         XCTAssertTrue(photo("10:10").exists, "別の日の写真が足される")
         sleep(1)
         shot("7-added")

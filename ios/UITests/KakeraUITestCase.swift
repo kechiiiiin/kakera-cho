@@ -63,8 +63,25 @@ class KakeraUITestCase: XCTestCase {
     func byID(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id] }
     func photo(_ hhmm: String) -> XCUIElement { any("label == %@", "写真 \(hhmm)") }
 
-    func scrollToShow(_ e: XCUIElement, up: Bool = true, times: Int = 12) {
-        for _ in 0..<times where !(e.exists && e.isHittable) { up ? app.swipeUp() : app.swipeDown() }
+    /// 見出し（上）と下の帯（下）のあいだに、要素が収まって見えているか。
+    /// 下の帯の裏にある行も isHittable になるので、位置でも見る（写真が大きくなり、帯の裏の写真を押していた・2026-11-29）
+    func isOnScreen(_ e: XCUIElement) -> Bool {
+        guard e.exists, e.isHittable else { return false }
+        let f = e.frame, h = app.frame.height
+        return f.minY >= 100 && f.maxY <= h - 105 || (f.height > h - 205 && f.minY < h / 2 && f.maxY > h / 2)
+    }
+
+    /// 見えるまで送る。位置が分かれば向きは位置で決め、分からなければ up の向きへ。小刻みに引く（swipe は送りすぎる）
+    func scrollToShow(_ e: XCUIElement, up: Bool = true, times: Int = 16) {
+        for _ in 0..<times where !isOnScreen(e) {
+            var toUp = up
+            if e.exists, e.frame.height > 0 {
+                if e.frame.maxY > app.frame.height - 105 { toUp = true } else if e.frame.minY < 100 { toUp = false }
+            }
+            let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: toUp ? 0.7 : 0.3))
+            let b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: toUp ? 0.3 : 0.7))
+            a.press(forDuration: 0.05, thenDragTo: b)
+        }
     }
 
     func toTop() { for _ in 0..<6 { app.swipeDown() } }

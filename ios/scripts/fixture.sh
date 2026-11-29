@@ -3,7 +3,7 @@
 #   1. かけら帳の D1: schema.sql → migrations/0001〜 → scripts/fixture/kakera.sql を ios/build/fixture/kakera に
 #   2. 港の D1: ~/work/minato の migrations → scripts/fixture/minato.sql を ios/build/fixture/minato に
 #   3. 擬似写真: scripts/fixture/photos.swift → ios/build/fixture/media/*.jpg
-#   4. 専用のシミュレータ（Kakera-Fixture）を消して作り直し、写真を入れ、写真・カレンダーの許可を与える
+#   4. 専用のシミュレータ（Kakera-Fixture）を消して作り直し、写真を入れ、カレンダーの許可を与える（写真の許可は 5 の最後に UI テストで）
 #   5. アプリを入れ、サーバーを立てて一度起動し、予定（-kakeraSeedEvents）と 11/27（東京）・11/25・11/26（福岡市内）の擬似の軌跡を入れる（UI テストと同じ id）
 #      5 だけやり直すときは scripts/fixture.sh --seed-only
 # 啓輔さんの .wrangler/state（かけら帳・港とも）は読みも書きもしない（必ず --persist-to で ios/build/fixture の下へ）
@@ -68,7 +68,9 @@ fi
 xcrun simctl boot "$SIM"
 xcrun simctl bootstatus "$SIM" -b > /dev/null
 retry xcrun simctl addmedia "$SIM" "$FIX"/media/*.jpg
-retry xcrun simctl privacy "$SIM" grant photos $BUNDLE
+# 写真は simctl で grant しない（iOS 26 では TCC に許可と書いてもアプリからは未決定・拒否に見える）。5 の最後に
+# UI テスト FixtureSetup がアプリの許可ダイアログで「フルアクセスを許可」を押す
+retry xcrun simctl privacy "$SIM" reset photos $BUNDLE
 retry xcrun simctl privacy "$SIM" grant calendar $BUNDLE
 
 fi
@@ -92,6 +94,9 @@ sleep 2
 xcrun simctl terminate "$SIM" $BUNDLE 2>/dev/null || true
 echo "軌跡 $DAY: ${n} 点・2026-11-25: ${nl} 点・2026-11-26: ${ns} 点"
 [ "$n" -ge 24 ] && [ "$nl" -ge 40 ] && [ "$ns" -ge 30 ] || { echo "❌ 軌跡が入りきりませんでした" >&2; exit 1; }
+
+say "写真のフルアクセスをアプリの許可ダイアログで与える（UI テスト FixtureSetup）"
+make -C "$IOS" --no-print-directory shots-one T=FixtureSetup SIM="$SIM" | { grep -E "passed|failed|error:" || true; }
 [ "$was_up" = 1 ] || "$IOS/scripts/dev.sh" down
 
 date '+%Y-%m-%d %H:%M' > "$FIX/.ready"
