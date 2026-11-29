@@ -2,7 +2,7 @@ import XCTest
 
 /// 見た目の刷新「C 丸 時間の帳」（かけら帳1日のページ設計「見た目の刷新」）を実画面で通す。make shots-c2。
 /// 写真・予定・場所・かけら・軌跡（東京）・港の材料は make fixture が 11/27 に入れてある。その日と何も無い日（11/4）を -kakeraDate で開き、
-/// キーボードを出した下の帯、「…」のメニュー、☰ のメニュー、月カレンダー、ほかの画面を撮る。
+/// 下の帯（欄を押すと書く画面・2026-11-29）、☰ のメニュー、月カレンダー、ほかの画面を撮る。
 /// スクリーンショットは TEST_RUNNER_KAKERA_SHOTS に c2-*.png（下の帯の見どころは dock2-*.png）
 final class DayPageC2Shots: KakeraUITestCase {
     override class var shotPrefix: String { "c2" }
@@ -20,8 +20,9 @@ final class DayPageC2Shots: KakeraUITestCase {
         XCTAssertTrue(text("上野公園").waitForExistence(timeout: 20), "場所が並ぶ")
         XCTAssertFalse(app.buttons["goToday"].exists, "今日は「今日へ」を出さない")
         XCTAssertFalse(app.buttons["write"].exists, "大きな「書く」は無い")
-        XCTAssertTrue(app.buttons["entryMore"].exists && byID("entryText").exists && app.buttons["entryAdd"].exists,
-                      "下の帯は「…」＋書く欄＋＋")
+        XCTAssertTrue(byID("entryWrite").exists && byID("entryTime").exists, "下の帯は欄だけ（「…」＋＋は無い）")
+        XCTAssertFalse(app.buttons["entryMore"].exists, "「…」は外した")
+        XCTAssertFalse(app.buttons["entryAdd"].exists, "＋ は外した")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "kibun-")).count, 0, "気分のハンコが無い")
         sleep(3)
         shot("1-full-top")
@@ -63,41 +64,25 @@ final class DayPageC2Shots: KakeraUITestCase {
         XCTAssertTrue(byID("chizuEmpty").exists, "地図の下に理由の一行は残す")
         XCTAssertFalse(byID("googleMapsRoute").exists, "ピンが無ければルートは出さない")
 
-        // 空のまま ＋ なら書く画面
-        XCTAssertTrue(app.buttons["entryAdd"].waitForExistence(timeout: 10))
-        app.buttons["entryAdd"].tap()
-        sleep(2)
+        // 下の帯（かけら専用・2026-11-29）: 空の帯。欄だけ（「…」＋＋は無い）・キーボードは出ない
+        shotDock("1-empty")
+        XCTAssertFalse(app.keyboards.element.exists, "帯だけでは触る前からキーボードは出ていない")
+        XCTAssertFalse(app.buttons["entryMore"].exists)
+        XCTAssertFalse(app.buttons["entryAdd"].exists)
+
+        // 欄（時刻以外）を押すと書く画面が開く。帯にはキーボードを出さない
+        let field = byID("entryWrite")
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        let bodyEditor = byID("bodyEditor")
+        XCTAssertTrue(bodyEditor.waitForExistence(timeout: 10), "欄を押すと書く画面が開く")
+        sleep(1)
         shot("13-editor")
+        shotDock("2-write-screen")
         app.buttons["やめる"].firstMatch.tap()
         if app.buttons["捨てる"].waitForExistence(timeout: 2) { app.buttons["捨てる"].tap() }
-
-        // 下の帯（かけら専用・2026-11-29）: 空の帯
-        shotDock("1-empty")
-        // 欄を押すとキーボードの上に上がる
-        let field = byID("entryText")
-        field.tap()
-        sleep(1)
-        shot("7-dock-keyboard")
-        shotDock("2-keyboard")
-        field.typeText("帯から書くかけら")
-        sleep(1)
-        shot("7b-dock-typed")
-        shotDock("3-typed")
-        // 足さずに置いておく（＋ は押さない）。キーボードを下げる
-        app.swipeDown()
-
-        // 「…」: 場所・写真は自動で入るので、手で足すのはここだけ
-        app.buttons["entryMore"].tap()
-        sleep(1)
-        shot("7c-dock-menu")
-        shotDock("4-menu")
-        app.buttons["addPlace"].tap()
-        let placeName = app.textFields["addPlaceName"]
-        XCTAssertTrue(placeName.waitForExistence(timeout: 10))
-        sleep(1)
-        shot("7d-dock-add-place")
-        shotDock("5-add-place-sheet")
-        app.buttons["やめる"].firstMatch.tap() // 送らずに閉じる（この日は place の試験データが無い）
+        XCTAssertTrue(waitFor(10) { !bodyEditor.exists }, "やめると書く画面が閉じる")
+        XCTAssertFalse(app.keyboards.element.exists, "書く画面を閉じたあとも帯はキーボードを出さない")
 
         // ☰
         app.buttons["openMenu"].tap()

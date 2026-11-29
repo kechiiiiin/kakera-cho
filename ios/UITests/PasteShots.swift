@@ -40,11 +40,11 @@ final class PasteShots: XCTestCase {
         }
     }
 
-    /// 書く欄を開く（下の帯の「かけらを書く」が空のときの ＋ ＝ onWrite）
+    /// 書く欄を開く（下の帯の「かけらを書く」欄を押す＝ onWrite。2026-11-29〜 欄を押すと開く）
     private func openWriteScreen() -> XCUIElement {
-        let add = byID("entryAdd")
-        XCTAssertTrue(add.waitForExistence(timeout: 30), "下の帯の ＋ がある")
-        add.tap()
+        let field = byID("entryWrite")
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "下の帯の欄がある")
+        field.tap()
         let bodyEditor = byID("bodyEditor")
         XCTAssertTrue(bodyEditor.waitForExistence(timeout: 10), "書く画面が開く")
         return bodyEditor
@@ -80,29 +80,6 @@ final class PasteShots: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 20), .completed, "写真の記法が本文に入る")
         shot("after-image-paste")
         XCTAssertTrue((bodyEditor.value as? String ?? "").contains("![]("), "写真の記法 ![](...) が入っている")
-    }
-
-    /// 受け入れ条件: 下の帯からも画像を入れる道がある（「…」→ PasteButton。許可のダイアログを出さない）
-    func testEntryDockPasteButton() {
-        let add = byID("entryAdd")
-        XCTAssertTrue(add.waitForExistence(timeout: 30), "下の帯の ＋ がある")
-
-        UIPasteboard.general.image = Self.testImage(.systemBlue)
-
-        let more = byID("entryMore")
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "「…」がある")
-        more.tap()
-        let pasteButton = app.buttons["pasteImages"]
-        XCTAssertTrue(pasteButton.waitForExistence(timeout: 5), "「…」のメニューに画像を貼る項目が出る")
-        shot("entrydock-menu")
-        pasteButton.tap()
-
-        let bodyEditor = byID("bodyEditor")
-        XCTAssertTrue(bodyEditor.waitForExistence(timeout: 10), "書く画面が開く")
-        let uploaded = NSPredicate(format: "value CONTAINS '/api/photo/'")
-        let expectation = XCTNSPredicateExpectation(predicate: uploaded, object: bodyEditor)
-        XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 20), .completed, "下の帯から貼った画像も写真の記法で入る")
-        shot("entrydock-after-paste")
     }
 
     /// 受け入れ条件: 文字のペーストは今どおり文字だけ（書式を持ち込まない）
