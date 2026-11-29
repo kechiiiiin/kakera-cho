@@ -7,17 +7,24 @@
 set -uo pipefail
 
 stat() { vm_stat | awk -v k="$1" -F: '$1==k {gsub(/[ .]/,"",$2); print $2}'; }
-d0=$(stat "Decompressions"); s0=$(stat "Swapins")
-sleep 2
-d1=$(stat "Decompressions"); s1=$(stat "Swapins")
-dec=$(( d1 - d0 )); swi=$(( s1 - s0 ))
+# 2秒間の解凍とスワップインを数え、詰まっていれば (busy=1)
+sample() {
+  local d0 s0 d1 s1
+  d0=$(stat "Decompressions"); s0=$(stat "Swapins")
+  sleep 2
+  d1=$(stat "Decompressions"); s1=$(stat "Swapins")
+  dec=$(( d1 - d0 )); swi=$(( s1 - s0 ))
+  # 線は 2026-11-29 の実測から: 詰まっていたとき 2秒で解凍 約8.7万＋スワップインが続いた。
+  # 空いていて 1行変更の画面1枚が 44秒で撮れたとき 解凍 1.8万〜5.5万・スワップイン 0（解凍だけなら普段から多い）
+  busy=0
+  [ "$dec" -gt 70000 ] && busy=1
+  [ "$swi" -gt 1000 ] && busy=1
+}
+sample
+# 一瞬の混み（ほかのビルドの山など）で止めないよう、10秒おいてもう一度見て、続けて詰まっているときだけ詰まりとする
+# （2026-11-29: ビルド2本が重なった瞬間に解凍 8.6万・スワップイン 0 で止まり、直後は空いていた）
+if [ "$busy" = 1 ]; then sleep 10; sample; fi
 load=$(sysctl -n vm.loadavg | awk '{print $2}')
-
-# 線は 2026-11-29 の実測から: 詰まっていたとき 2秒で解凍 約8.7万＋スワップインが続いた。
-# 空いていて 1行変更の画面1枚が 44秒で撮れたとき 解凍 1.8万〜5.5万・スワップイン 0（解凍だけなら普段から多い）
-busy=0
-[ "$dec" -gt 70000 ] && busy=1
-[ "$swi" -gt 1000 ] && busy=1
 
 if [ "$busy" = 0 ]; then
   echo "✅ Mac は空いています（2秒の解凍 ${dec}・スワップイン ${swi}・負荷 ${load}）"
