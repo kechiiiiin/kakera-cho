@@ -953,19 +953,37 @@ struct ConvertScreen: View {
             Toast.shared.say("モザイクをかけた写真を用意できませんでした: \(error.localizedDescription)")
             return
         }
-        busyLabel = nil
+        busyLabel = "日記に送っています"
+        let requestedAt = Date()
         do {
             let r = try await API.shared.publishNikki(katachiId: katachiId, kakeraIds: order, title: titleInput, choices: v.choices, photos: photos,
                                                       confirmRealNames: confirmRealNames, docRevs: v.docRevs, dictRev: dictRev)
-            _ = try? await store.loadDetail(katachiId)
-            try? await store.loadKatachiList()
-            Toast.shared.say((r.staleLeft ?? 0) > 0
-                             ? "日記にしました。ただ、古い写真を \(r.staleLeft!) 枚消せませんでした（もう一度書き出すと消えます）"
-                             : "日記にしました")
-            nav.requestStart = .nikki
+            await finishPublishSuccess(staleLeft: r.staleLeft)
         } catch {
+            if case APIError.transport = error, await recoveredPublish(after: requestedAt) {
+                await finishPublishSuccess(staleLeft: nil)
+                return
+            }
             Toast.shared.say(error.localizedDescription)
         }
+    }
+
+    /// 成功したときと同じ画面・文言にする（通信が切れても、サーバでは公開済みだった場合もここを通る）
+    private func finishPublishSuccess(staleLeft: Int?) async {
+        _ = try? await store.loadDetail(katachiId)
+        try? await store.loadKatachiList()
+        Toast.shared.say((staleLeft ?? 0) > 0
+                         ? "日記にしました。ただ、古い写真を \(staleLeft!) 枚消せませんでした（もう一度書き出すと消えます）"
+                         : "日記にしました")
+        nav.requestStart = .nikki
+    }
+
+    /// 転送が失敗して分からなくなったとき、サーバ側では公開済みだったかを読み直して確かめる
+    /// （確かめ終えるまでは「もう一度」を出さない＝押し直しでの二重公開を防ぐ）
+    private func recoveredPublish(after requestedAt: Date) async -> Bool {
+        busyLabel = "公開できたか確かめています"
+        guard let detail = try? await API.shared.katachi(katachiId) else { return false }
+        return PublishRecovery.isPublished(detail.nikki, after: requestedAt)
     }
 }
 

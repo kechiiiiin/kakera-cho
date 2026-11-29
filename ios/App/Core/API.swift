@@ -498,6 +498,9 @@ final class API: @unchecked Sendable {
         _ = try await raw(.kakera, "POST", "/api/photo-face/masked", body: body, contentType: "multipart/form-data; boundary=\(boundary)")
     }
 
+    /// 日記に出すときだけの待ち時間（写真のコピーと astro-blog への書き込みが絡み 60秒を超えうるので長めに取る）
+    static let publishTimeout: TimeInterval = 300
+
     /// 書き出す（本文とタイトルはサーバが D1 の文書から解き直す）
     func publishNikki(katachiId: String, kakeraIds: [String], title: String, choices: [RefChoice], photos: [PhotoChoice],
                       confirmRealNames: Bool, docRevs: [ConvertView.DocRev], dictRev: String) async throws -> PublishResult {
@@ -514,7 +517,9 @@ final class API: @unchecked Sendable {
             "doc_revs": docRevs.map { ["doc_id": $0.docId, "rev": $0.rev] },
             "dict_rev": dictRev,
         ]
-        let data = try await send("POST", "/api/katachi/\(katachiId)/nikki", body)
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+        let data = try await raw(.kakera, "POST", "/api/katachi/\(katachiId)/nikki", body: bodyData,
+                                 contentType: "application/json", timeout: Self.publishTimeout)
         guard let r = try? decoder.decode(PublishResult.self, from: data) else { throw APIError.transport("応答を読めませんでした") }
         return r
     }
@@ -625,7 +630,8 @@ final class API: @unchecked Sendable {
         }
     }
 
-    private func raw(_ s: Service, _ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, contentType: String? = nil) async throws -> Data {
+    /// timeout を渡すと既定（session の60秒）の代わりにこのリクエストだけそれを使う（日記に出す呼び出しなど）
+    private func raw(_ s: Service, _ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, contentType: String? = nil, timeout: TimeInterval? = nil) async throws -> Data {
         guard let base = ServerConfig.baseURL(s), var comps = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             throw APIError.notConfigured(s)
         }
@@ -636,6 +642,7 @@ final class API: @unchecked Sendable {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let timeout { req.timeoutInterval = timeout }
         try authorize(&req, s, method: method, base: base)
         if let body {
             req.httpBody = body
