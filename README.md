@@ -7,7 +7,7 @@
 | かけら | 書いた瞬間の一言。日付に属さない。書いた日時だけを持つ（書くときに指定・後から修正できる） |
 | かたち | かけらを選んで日付と題を決めて束ねたもの。**非公開** |
 | 日記 | かたちから選んで世に出したもの。astro-blog の `.md` |
-| 1 日のページ | 一日の気分・訪問した場所・移動の軌跡（iOS アプリのカレンダー画面）。公開しない |
+| 1 日のページ | その日の予定・場所・写真・かけらを時刻順に並べる iOS アプリの画面。一覧から外した印（`timeline_hidden`）を持つ。気分（`day.mood`）は画面から外したが列は残す。公開しない |
 | 場所 | 訪問場所。名前と座標（ジオコーディング）。端末が記録 |
 | 軌跡 | 移動の軌跡。位置と精度。端末が記録 |
 
@@ -18,7 +18,7 @@
 - 認証: Cloudflare Access。JWT の検証は関所（`sekisho`・認証 Worker）に Service Binding `SEKISHO` の RPC で聞く（2026-11-05〜・`src/lib/auth/sekisho.ts`）。
   かけら帳が持つのは `CF_ACCESS_AUD` だけ。許可メールは関所の secret `ALLOWED_EMAILS`。関所が答えない・null・3 秒超は 401（fail-closed）。
   iOS アプリ（`ios/`）は Access のサービストークンで来る。関所を `allowServiceTokens: true` で呼び、Client ID が secret `ACCESS_SERVICE_CLIENT_IDS`（カンマ区切り・小文字で照合・未設定なら1本も通さない）に入っていれば通す。リスト外は 403
-- 原本の真実: **D1**（`kakera` / `katachi` / `katachi_kakera`（置き場所） / `nikki` / `nikki_kakera`（書き出しの記録） / `device` / `day` / `place` / `track_point`（1 日のページ・軌跡））
+- 原本の真実: **D1**（`kakera` / `katachi` / `katachi_kakera`（置き場所） / `nikki` / `nikki_kakera`（書き出しの記録） / `device` / `day` / `place` / `timeline_hidden` / `track_point`（1 日のページ・軌跡））
 - 原本の控え: **`kakera-data`（private）** に Markdown（保存の都度・`waitUntil` で裏に回す）
 - 公開先: **`astro-blog`** の `src/content/diary/YYYY-MM-DD.md` へ octokit で直接 commit
 - 写真: 非公開バケット **`kakera-photos`**。日記に出すときだけ公開バケット `images` へコピー
