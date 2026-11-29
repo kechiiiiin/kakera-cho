@@ -17,6 +17,11 @@ enum JPEG {
 
     static func make(from data: Data) throws -> Data {
         guard let image = UIImage(data: data) else { throw APIError.transport("写真を読めませんでした") }
+        return try make(from: image)
+    }
+
+    /// クリップボードの貼り付け（UIPasteboard.images）など、既に UIImage になっているものから（二重に符号化しない）
+    static func make(from image: UIImage) throws -> Data {
         let size = fitSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
         guard size.width > 0 else { throw APIError.transport("写真の大きさを読めませんでした") }
         let format = UIGraphicsImageRendererFormat()

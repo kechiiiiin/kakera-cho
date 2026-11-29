@@ -189,6 +189,10 @@ final class MarkdownTextView: UITextView {
     var placeholder: String = "" { didSet { placeholderLabel.text = placeholder } }
     /// 写真の × を押したとき（その行を消す）
     var onRemovePhotoLine: ((NSRange) -> Void)?
+    /// 長押しメニューの「ペースト」・外付けキーボードの ⌘V で、クリップボードが文字のとき（書式は持ち込まない）
+    var onPasteText: ((String) -> Void)?
+    /// 同じ操作で、クリップボードが画像だけのとき（複数なら全部。写真ボタンと同じ道で入る）
+    var onPasteImages: (([UIImage]) -> Void)?
 
     /// TextKit 2 の置き場（文字は NSTextContentStorage が持つ。textStorage から読むのと同じ文字列）
     private let contentStorage = NSTextContentStorage()
@@ -372,6 +376,31 @@ final class MarkdownTextView: UITextView {
         super.didMoveToWindow()
         setNeedsLayout()
     }
+
+    // MARK: ペースト（長押しメニュー・⌘V）
+    //
+    // ⚠️ UIPasteboard.general を読むのは、この paste(_:)（標準の編集アクション＝ユーザーがペーストを押した／⌘V を押したときだけ
+    // システムが呼ぶ）の中だけ。canPerformAction は hasStrings／hasImages（型だけ）を見るので、ここも許可のダイアログは出ない
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(UIResponderStandardEditActions.paste(_:)) {
+            let pb = UIPasteboard.general
+            return PasteRule.canPaste(hasString: pb.hasStrings, hasImages: pb.hasImages)
+        }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        let pb = UIPasteboard.general
+        switch PasteRule.decide(string: pb.string, imageCount: pb.images?.count ?? 0) {
+        case .text(let s):
+            onPasteText?(s)
+        case .photos:
+            onPasteImages?(pb.images ?? [])
+        case .none:
+            super.paste(sender)
+        }
+    }
 }
 
 // MARK: - 操作口
@@ -395,6 +424,8 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
         super.init()
         textView.delegate = self
         textView.onRemovePhotoLine = { [weak self] r in self?.removeLine(r) }
+        textView.onPasteText = { [weak self] s in self?.pasteText(s) }
+        textView.onPasteImages = { [weak self] imgs in self?.pastePhotos(imgs) }
     }
 
     func start(markdown: String, cards: LinkCards, placeholder: String, focus: Bool) {
@@ -552,6 +583,15 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
         replace(range, with: "")
     }
 
+    // MARK: 文字のペースト
+
+    /// 長押しメニューの「ペースト」・⌘V で、クリップボードが文字のとき。書式は持ち込まず、選んでいた所に文字だけ入れる
+    private func pasteText(_ s: String) {
+        commitMarked()
+        let sel = textView.selectedRange
+        replace(sel, with: s, select: NSRange(location: sel.location + (s as NSString).length, length: 0))
+    }
+
     // MARK: 写真
 
     func pickPhotos() {
@@ -568,28 +608,41 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
                 top.present(picker, animated: true)
             }
             guard !providers.isEmpty else { return }
-            var lines: [String] = []
-            for (i, p) in providers.enumerated() {
-                uploading = "写真を上げています（\(i + 1)/\(providers.count)）"
-                do {
-                    let data = try await Self.loadImageData(p)
-                    let jpeg = try JPEG.make(from: data)
-                    let n = KakeraBody.photoURLs(markdown).count + lines.count + 1
-                    #if DEBUG
-                    if ProcessInfo.processInfo.arguments.contains("-kakeraDryRunUpload") {
-                        throw APIError.transport("試験のため上げずに止めました")
-                    }
-                    #endif
-                    let url = try await API.shared.uploadPhoto(jpeg: jpeg, kakeraId: kakeraId, writtenAt: photoWrittenAt, n: n)
-                    lines.append(KakeraBody.photoLine(url))
-                } catch {
-                    onError?("写真を上げられませんでした: \(error.localizedDescription)")
-                    break
-                }
-            }
-            uploading = nil
-            if !lines.isEmpty { insertBlock(lines.joined(separator: "\n")) }
+            await uploadAndInsert(providers.count) { i in try JPEG.make(from: try await Self.loadImageData(providers[i])) }
         }
+    }
+
+    /// 長押しメニューの「ペースト」・⌘V で、クリップボードが画像だけのとき。写真ボタン（pickPhotos）と同じ道（JPEG 化・
+    /// EXIF を落とす・アップロード・本文に写真の記法）で入れる。すでに UIImage なので、二重に符号化し直さない
+    private func pastePhotos(_ images: [UIImage]) {
+        guard !images.isEmpty else { return }
+        Task { @MainActor in
+            await uploadAndInsert(images.count) { i in try JPEG.make(from: images[i]) }
+        }
+    }
+
+    /// 写真を1枚ずつ JPEG にしてアップロードし、できた URL を写真の記法で本文に足す（pickPhotos・pastePhotos 共通）
+    private func uploadAndInsert(_ count: Int, jpeg jpegAt: @escaping (Int) async throws -> Data) async {
+        var lines: [String] = []
+        for i in 0..<count {
+            uploading = "写真を上げています（\(i + 1)/\(count)）"
+            do {
+                let jpeg = try await jpegAt(i)
+                let n = KakeraBody.photoURLs(markdown).count + lines.count + 1
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-kakeraDryRunUpload") {
+                    throw APIError.transport("試験のため上げずに止めました")
+                }
+                #endif
+                let url = try await API.shared.uploadPhoto(jpeg: jpeg, kakeraId: kakeraId, writtenAt: photoWrittenAt, n: n)
+                lines.append(KakeraBody.photoLine(url))
+            } catch {
+                onError?("写真を上げられませんでした: \(error.localizedDescription)")
+                break
+            }
+        }
+        uploading = nil
+        if !lines.isEmpty { insertBlock(lines.joined(separator: "\n")) }
     }
 
     nonisolated func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
@@ -601,7 +654,8 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
         }
     }
 
-    private static func loadImageData(_ p: NSItemProvider) async throws -> Data {
+    /// NSItemProvider（PHPicker・ペーストボードの両方）から画像の生データを読む。DayView の「…」の貼り付けも使う
+    static func loadImageData(_ p: NSItemProvider) async throws -> Data {
         try await withCheckedThrowingContinuation { c in
             p.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
                 if let data { c.resume(returning: data) } else { c.resume(throwing: error ?? APIError.transport("写真を読めませんでした")) }

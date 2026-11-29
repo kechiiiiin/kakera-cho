@@ -592,7 +592,8 @@ struct DayView: View {
                   onTimeChanged: { entryTimeTouched = true },
                   onAdd: { addEntry() },
                   onWrite: { entryFocused = false; draft = .new(at: effectiveEntryAt) },
-                  onAddPlace: { showAddPlace = true })
+                  onAddPlace: { showAddPlace = true },
+                  onPasteImages: { pasteImages($0) })
     }
 
     // MARK: 港の材料
@@ -681,6 +682,32 @@ struct DayView: View {
             busy = nil
             d.body = KakeraBody.appendingPhotos("", urls)
             draft = d
+        }
+    }
+
+    /// 下の帯の「…」→ クリップボードの画像を貼る（PasteButton から渡される）。写真を上げ、写真の記法を本文に入れた
+    /// 書きかけを開く（「写真を追加」＝ makeFromPhotos と同じ扱い。時刻はいま・PHAsset が無いので「かけらにした」印は付かない）
+    private func pasteImages(_ providers: [NSItemProvider]) {
+        guard !providers.isEmpty else { return }
+        let d = Draft.new(at: JST.now)
+        Task {
+            var urls: [String] = []
+            for (i, p) in providers.enumerated() {
+                busy = "写真を上げています（\(i + 1)/\(providers.count)）"
+                do {
+                    let data = try await MarkdownEditorController.loadImageData(p)
+                    let jpeg = try JPEG.make(from: data)
+                    urls.append(try await API.shared.uploadPhoto(jpeg: jpeg, kakeraId: d.id, writtenAt: d.photoWrittenAt, n: i + 1))
+                } catch {
+                    busy = nil
+                    alert = "写真を上げられませんでした: \(error.localizedDescription)"
+                    return
+                }
+            }
+            busy = nil
+            var d2 = d
+            d2.body = KakeraBody.appendingPhotos("", urls)
+            draft = d2
         }
     }
 

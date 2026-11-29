@@ -2,6 +2,7 @@ import MapKit
 import Photos
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 // 1日のページの部品（かけら帳1日のページ設計・段階1〜2）: きょうの一覧（かけら＋場所＋写真を時刻順）・入力欄。
 // 見た目は 2026-11-28 の刷新「C 丸 時間の帳」: 一覧は時ごとの段（左に時、行の左に分）、入力は下の帯（丸い欄・朱の ＋・「…」）。
@@ -278,6 +279,8 @@ struct EntryDock: View {
     let onAdd: () -> Void
     let onWrite: () -> Void
     let onAddPlace: () -> Void
+    /// 「…」の「クリップボードの画像を貼る」（PasteButton・許可のダイアログを出さない）。画像が無ければ呼ばれない
+    let onPasteImages: ([NSItemProvider]) -> Void
 
     @State private var showPhotoPicker = false
 
@@ -315,6 +318,12 @@ struct EntryDock: View {
         Menu {
             Button("場所を足す", action: onAddPlace).disabled(!configured).accessibilityIdentifier("addPlace")
             Button("写真を足す") { showPhotoPicker = true }.disabled(!configured).accessibilityIdentifier("addPhotos")
+            // 画像だけのクリップボードを書く画面へ（写真を追加と同じ扱い）。PasteButton は OS が許可を扱うので
+            // 「このアプリにペーストを許可しますか」のダイアログは出ない（勝手に UIPasteboard を読まない）
+            PasteButton(supportedContentTypes: [.image]) { providers in onPasteImages(providers) }
+                .labelStyle(.titleOnly)
+                .disabled(!configured)
+                .accessibilityIdentifier("pasteImages")
         } label: {
             Text("…").font(Theme.gothic(15, weight: .medium)).foregroundStyle(Theme.muted)
                 .frame(width: 36, height: 36)
