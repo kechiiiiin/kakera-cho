@@ -6,14 +6,15 @@
 #   make dev-up     検証用のかけら帳（:4321）と港（:8793）を裏で立てる（二重には立てない）。make dev-down で止める・make dev-status
 #   make shot DATE=2026-11-27 [NAME=名前] [ARGS="-kakeraScrollTo map"] [WAIT=秒]
 #                   差分ビルド → 入れ直し → 「今日」を DATE にして開き → build/shot-NAME.png。XCUITest は使わない
-#   make unit       単体テスト（Tests/ の XCTest だけ。UI テストは入らない）。make test も同じ
+#   make unit       単体テスト。App/Core（画面に依らない決まり）を Mac で直接 swift test（シミュレータを起こさない・十数秒）。make test も同じ
+#   make unit-sim   今までの単体テスト（Tests/ の XCTest 全部をシミュレータで。UIKit・画面に触る分も入る）。配布前や画面の決まりを直したとき
 #
 # ---- そのほか ----
 #   make generate   xcodegen で .xcodeproj を作る（生成物はコミットしない）。全画面 SwiftUI（WebView は使わない・かけら帳ネイティブ化設計）
 #   make fixtures   Swift に移した決まりの期待値を Web の関数（src/lib）から書き出す（Tests/Fixtures/rules.json・コミットする）
 #   make roundtrip  本番の全かけらの本文を読み取りだけで取り出し（wrangler d1 execute --remote の SELECT・build/ に置く・gitignore）、
 #                   書く欄に入れて触らずに出すと1文字も変わらないことを XCTest で確かめる
-#   make sim        シミュレータ向けにビルドだけ通す（Team ID 不要・アドホック署名）
+#   make sim        シミュレータ向けにビルドだけ通す（Team ID 不要・アドホック署名・arm64 だけ）
 #   make run-local  シミュレータ Kakera-iPhone で起動し、ローカルの Worker（かけら帳 :4321・港 :8793）に向ける
 #   make shots / shots-photos / shots-events / shots-chizu / shots-tsuki / shots-kiseki / shots-c2
 #                   UI テスト（XCUITest・Kakera-iPhone）。⚠️ 日付に依存して落ちるもの・今の画面に合っていないものが残っている（未整理）
@@ -45,7 +46,7 @@ ARCHIVE = build/Kakera.xcarchive
 KC_SERVICE ?= kakera-token
 SECRETS = Secrets.xcconfig
 
-.PHONY: fixture dev-up dev-down dev-status shot unit app shots shots-photos shots-events shots-chizu \
+.PHONY: fixture dev-up dev-down dev-status shot unit unit-sim app shots shots-photos shots-events shots-chizu \
 	shots-tsuki shots-kiseki shots-c2 generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload \
 	export-testflight release require-team require-asc-key require-sim FORCE
 
@@ -87,15 +88,23 @@ dev-status:
 shot: build/.app-built
 	@SIM=$(SIM) DATE="$(DATE)" NAME="$(NAME)" ARGS="$(ARGS)" WAIT="$(WAIT)" scripts/shot.sh
 
-# 単体テスト（スキーム Kakera のテストは KakeraTests だけ。UI テストはスキーム KakeraShots）
+# 単体テスト（Mac で直接）。ios/Package.swift が App/Core をモジュール Kakera としてビルドし、Tests/ の XCTest を回す
+# （書く欄の往復・モザイクの JPEG・地図のカメラのように UIKit や画面の型に触るものは #if os(iOS) で unit-sim だけ）。
+# --build-system native: 既定の swiftbuild より no-op 11秒→6秒・1行変更 18秒→11秒（2026-11-29 計測）。native が無くなったら外す
+unit:
+	@mkdir -p build
+	@set -o pipefail; swift test --build-system native --scratch-path .build 2>&1 | tee build/unit.log | \
+	  grep -E "error:|Executed [0-9]+ tests|with [1-9][0-9]* failures"
+test: unit
+
+# 今までの単体テスト（シミュレータ・スキーム Kakera のテストは KakeraTests だけ。UI テストはスキーム KakeraShots）
 UNIT_SIM = $(SIM)
-unit: $(PROJECT)/project.pbxproj
+unit-sim: $(PROJECT)/project.pbxproj
 	@mkdir -p build
 	@xcrun simctl list devices | grep -q "$(UNIT_SIM) (" || xcrun simctl create "$(UNIT_SIM)" "$(PHONE_TYPE)" > /dev/null
 	@set -o pipefail; xcodebuild -project $(PROJECT) -scheme $(SCHEME) -destination 'platform=iOS Simulator,name=$(UNIT_SIM)' \
 	  -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- -only-testing:KakeraTests test 2>&1 | tee build/test.log | \
 	  grep -E "(error|warning):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
-test: unit
 
 fixtures:
 	@mkdir -p build
@@ -105,7 +114,7 @@ fixtures:
 
 # 本番の本文（読み取りだけ）。⚠️ 実名を含むので build/（gitignore）に置き、リポジトリに入れない
 BODIES = build/roundtrip/bodies.json
-roundtrip: generate
+roundtrip: $(PROJECT)/project.pbxproj
 	@mkdir -p build/roundtrip
 	cd .. && npx wrangler d1 execute kakera --remote --json --command "SELECT id, body FROM kakera ORDER BY id" > ios/$(BODIES)
 	@set -o pipefail; TEST_RUNNER_KAKERA_BODIES="$(CURDIR)/$(BODIES)" xcodebuild -project $(PROJECT) -scheme $(SCHEME) \
@@ -113,9 +122,11 @@ roundtrip: generate
 	  -only-testing:KakeraTests/EditorRoundTripTests test 2>&1 | tee build/roundtrip.log | \
 	  grep -E "(error):|roundtrip|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
 
-sim: generate
+# generic 宛ては既定で x86_64 も作る（1回 150秒・特定端末の build と交互に呼ぶたび作り直し）。ARCHS=arm64 にすると
+# 特定端末（make app・shot・unit-sim）と同じ arm64 の成果物をそのまま使い、作り直さない（2026-11-29 計測: 152秒 → 16秒）
+sim: $(PROJECT)/project.pbxproj
 	@set -o pipefail; xcodebuild -project $(PROJECT) -scheme $(SCHEME) \
-	  -destination 'generic/platform=iOS Simulator' -configuration Debug \
+	  -destination 'generic/platform=iOS Simulator' -configuration Debug ARCHS=arm64 \
 	  -derivedDataPath build-sim CODE_SIGN_IDENTITY=- build 2>&1 | tee build-sim.log | grep -E '(error|warning):|BUILD (SUCCEEDED|FAILED)'
 	@echo "✅ シミュレータ向けのビルドは通る"
 
@@ -273,5 +284,5 @@ icon:
 # 検証用の環境（build/fixture）は残す。消すなら rm -rf build/fixture（作り直しは make fixture）
 clean:
 	find build -mindepth 1 -maxdepth 1 ! -name fixture -exec rm -rf {} + 2>/dev/null || true
-	rm -rf build-sim build-sim.log $(PROJECT)
+	rm -rf build-sim build-sim.log $(PROJECT) .build .swiftpm
 	rm -f Secrets.xcconfig

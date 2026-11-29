@@ -4,41 +4,6 @@ import SwiftUI
 // 気分の小さな字は 2026-11-28 に外した（/api/days は mood も返すが読まない）。
 // Web の GET /api/days?month=YYYY-MM（src/pages/api/days.ts・src/lib/kakera/day-search.ts の monthDays）を読む。
 
-/// その月の日ごと（Web の DaySummary のうち使う分。mood は読まない）
-struct DaySummaryRow: Decodable, Hashable {
-    let date: String
-    let kakera: Int
-    let places: Int
-
-    var written: Bool { kakera + places > 0 }
-}
-
-enum Tsuki {
-    /// 'YYYY-MM'
-    static func monthKey(_ day: String) -> String { String(day.prefix(7)) }
-
-    static func shift(_ month: String, by n: Int) -> String {
-        let parts = month.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 2 else { return month }
-        let total = parts[0] * 12 + (parts[1] - 1) + n
-        return String(format: "%04d-%02d", total / 12, total % 12 + 1)
-    }
-
-    /// 月の升目（日曜はじまり）。前の空き升は nil
-    static func cells(_ month: String) -> [String?] {
-        guard let first = JST.dayRange("\(month)-01")?.start else { return [] }
-        let weekday = JST.calendar.component(.weekday, from: first) // 1 = 日
-        let days = JST.calendar.range(of: .day, in: .month, for: first)?.count ?? 30
-        return Array(repeating: nil, count: weekday - 1) + (1...days).map { String(format: "%@-%02d", month, $0) }
-    }
-
-    static func title(_ month: String) -> String {
-        let p = month.split(separator: "-")
-        guard p.count == 2, let m = Int(p[1]) else { return month }
-        return "\(p[0])年\(m)月"
-    }
-}
-
 /// 月カレンダーのシート。押すとその日へ。未来の日は押せない
 struct TsukiSheet: View {
     let current: String
@@ -105,12 +70,15 @@ struct TsukiSheet: View {
         let future = d > today
         let s = days[d]
         let isCurrent = d == current
+        // 型チェックを軽くするため、数字と読み上げの文言を先に作る（中身は同じ）
+        let dayNumber: Int = Int(d.suffix(2)) ?? 0
+        let spoken: String = "\(dayNumber)日" + (s?.written == true ? "・書いた日" : "")
         return Button {
             onPick(d)
             dismiss()
         } label: {
             VStack(spacing: 3) {
-                Text("\(Int(d.suffix(2)) ?? 0)")
+                Text("\(dayNumber)")
                     .font(Theme.mono(14, weight: d == today ? .semibold : .regular))
                     .foregroundStyle(future ? Theme.line : Theme.ink)
                 HStack(spacing: 2) {
@@ -127,7 +95,7 @@ struct TsukiSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(future)
-        .accessibilityLabel("\(Int(d.suffix(2)) ?? 0)日" + (s?.written == true ? "・書いた日" : ""))
+        .accessibilityLabel(spoken)
         .accessibilityIdentifier("cal-\(d)")
     }
 }

@@ -6,7 +6,11 @@ import XCTest
 /// vitest（src/lib/**/*.test.ts）の入出力の写し。
 final class RulesTests: XCTestCase {
     private static let fixtures: [String: Any] = {
+        #if SWIFT_PACKAGE // Mac の swift test（make unit）では Fixtures は Bundle.module に入る
+        let url = Bundle.module.url(forResource: "rules", withExtension: "json")!
+        #else
         let url = Bundle(for: RulesTests.self).url(forResource: "rules", withExtension: "json")!
+        #endif
         return try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
     }()
 
@@ -215,6 +219,7 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(data, (c["output"] as! [Int]).map { UInt8($0) })
     }
 
+    #if os(iOS) // UIKit で絵を描く（Faces.swift）ので、シミュレータの make unit-sim だけで回す
     /// 作り直した JPEG に EXIF が載らない（サーバの /api/photo-face/masked は EXIF 入りを受け取らない）
     func testMaskedJpegHasNoExif() throws {
         let size = CGSize(width: 64, height: 48)
@@ -227,6 +232,7 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(FaceRules.isJpeg(jpeg))
         XCTAssertFalse(FaceRules.hasExif(jpeg))
     }
+    #endif
 
     // MARK: 日付の見せ方（format.ts）
 

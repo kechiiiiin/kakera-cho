@@ -61,33 +61,41 @@ struct DayView: View {
 
     private var isToday: Bool { day >= JST.todayKey }
 
+    // body は段に分けて書く（1つの式のままだと型チェックに約10秒かかっていた・ビルド時間の計測 2026-11-29）。修飾の順は元のまま
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    timelineSection
-                    if API.shared.isConfigured(.kakera) {
-                        ChizuSection(pins: pins, dots: dots, track: kiseki, steps: minato.daySummary)
-                            .id("map")
-                    }
-                    MaterialsHeader(minato: minato, canCollect: API.shared.isConfigured(.minato)) {
-                        Task { await minato.collectNow() }
-                    }
-                    .id("materials")
-                    PhotosNote(photos: photos, used: used, busy: busy != nil) { makeFromPhotos($0) }
-                    PlacesNote(places: places, used: used) { makeFromPlace($0) }
-                    minatoSection
+        NavigationStack { dayPageWithDialogs }
+    }
+
+    private var dayScroll: some View {
+        ScrollViewReader { proxy in
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                timelineSection
+                if API.shared.isConfigured(.kakera) {
+                    ChizuSection(pins: pins, dots: dots, track: kiseki, steps: minato.daySummary)
+                        .id("map")
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .padding(.bottom, 24)
+                MaterialsHeader(minato: minato, canCollect: API.shared.isConfigured(.minato)) {
+                    Task { await minato.collectNow() }
+                }
+                .id("materials")
+                PhotosNote(photos: photos, used: used, busy: busy != nil) { makeFromPhotos($0) }
+                PlacesNote(places: places, used: used) { makeFromPlace($0) }
+                minatoSection
             }
-            #if DEBUG
-            // 検査（make shot）: 起動引数 -kakeraScrollTo map|materials で、読み終えたあとその節まで送る
-            .task { await debugScroll(proxy) }
-            #endif
-            }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+        }
+        #if DEBUG
+        // 検査（make shot）: 起動引数 -kakeraScrollTo map|materials で、読み終えたあとその節まで送る
+        .task { await debugScroll(proxy) }
+        #endif
+        }
+    }
+
+    private var dayPageChrome: some View {
+        dayScroll
             .background(Theme.paper.ignoresSafeArea())
             .refreshable { await reload() }
             .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
@@ -106,6 +114,10 @@ struct DayView: View {
                         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.line, lineWidth: Theme.hairline))
                 }
             }
+    }
+
+    private var dayPageWithLoading: some View {
+        dayPageChrome
             .task(id: "\(day)#\(configVersion)") { await reload() }
             // 位置の無い予定は場所の文字から座標を引く（控えにあるものは引き直さない）
             .task(id: "\(day)#\(calendar.events.count)#\(loadedDay ?? "")") { await geocodeYotei() }
@@ -130,6 +142,10 @@ struct DayView: View {
                 pickedPhotos = []
                 addPicked(items.compactMap(\.itemIdentifier))
             }
+    }
+
+    private var dayPageWithSheets: some View {
+        dayPageWithLoading
             .fullScreenCover(item: $viewer) { v in PhotoViewer(photos: v.photos, index: v.index) }
             .sheet(item: $draft) { d in
                 EditorView(draft: d, cards: cards) { Task { await reload() } }
@@ -146,6 +162,10 @@ struct DayView: View {
             .fullScreenCover(item: $web, onDismiss: { Task { await reload() } }) { start in
                 AppScreens(start: start)
             }
+    }
+
+    private var dayPageWithDialogs: some View {
+        dayPageWithSheets
             .toastOverlay()
             #if DEBUG
             .onAppear {
@@ -169,7 +189,6 @@ struct DayView: View {
             } message: {
                 Text(alert ?? "")
             }
-        }
     }
 
     // MARK: 上の帯（かけら帳・‹ 日付 ›・☰）

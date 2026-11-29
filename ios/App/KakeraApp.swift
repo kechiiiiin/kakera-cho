@@ -17,9 +17,11 @@ struct KakeraApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            // ダークモード対応はしない（Web 版 §9 と同じ）。常にライト
-            DayView().tint(Theme.accent).preferredColorScheme(.light)
-        }
+        WindowGroup { root }
+    }
+
+    /// ダークモード対応はしない（Web 版 §9 と同じ）。常にライト（Scene の式から外して型チェックを軽くする）
+    private var root: some View {
+        DayView().tint(Theme.accent).preferredColorScheme(.light)
     }
 }

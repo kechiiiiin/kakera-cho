@@ -93,6 +93,7 @@ final class KisekiTests: XCTestCase {
         XCTAssertNil(Kiseki.region([]))
     }
 
+    #if os(iOS) // 地図の画面（ChizuContent・ChizuSection）に触るので、シミュレータの make unit-sim だけで回す
     func testSummaryLine() {
         let track = [point("1", 33.5836, 130.3594), point("2", 33.5911, 130.3989)]
         let s = ChizuContent.summary(track: track, steps: "8,432歩")
@@ -119,6 +120,7 @@ final class KisekiTests: XCTestCase {
         XCTAssertEqual(region.center.longitude, ChizuDefault.fukuokaTenjin.longitude, accuracy: 0.0001)
         XCTAssertEqual(region.span.latitudeDelta, 3000 / 111_320, accuracy: 0.001, "既定地は約3km四方")
     }
+    #endif
 
     func testDecodeTrackAsWebSendsIt() throws {
         let json = #"{"points":[{"id":"01JD0000000000000000000000","at":"2026-11-27T08:00:00+09:00","lat":33.5897,"lng":130.4207,"accuracy":120,"source":"slc","created_at":"x"},{"id":"01JD0000000000000000000001","at":"2026-11-27T09:00:00+09:00","lat":33.8868,"lng":130.8826,"accuracy":null,"source":"visit","created_at":"x"}]}"#

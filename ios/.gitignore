@@ -14,3 +14,7 @@ Secrets.xcconfig
 Release.local.env
 *.p8
 build-sim.log
+
+# swift test（make unit）の生成物
+.build/
+.swiftpm/
