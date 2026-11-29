@@ -253,4 +253,24 @@ final class DayPageTests: XCTestCase {
         XCTAssertNil(places[1].lng)
         XCTAssertEqual(places[1].createdAt, "x")
     }
+
+    private func materialGroup(_ source: String, items: Int = 1) -> MaterialGroup {
+        MaterialGroup(source: source, label: source, count: items,
+                      items: (0..<items).map { i in
+                          Material(id: i, source: source, externalId: "\(i)", occurredAt: nil, date: "2026-11-27", title: "t", url: nil, detail: .null)
+                      })
+    }
+
+    private func materialStatus(_ source: String, status: String) -> MaterialStatus {
+        MaterialStatus(source: source, label: source, status: status, count: 0, reason: nil, runAt: nil, trigger: nil)
+    }
+
+    /// vault-log（ヘスティアとのやりとり）は港の収集は続けるが、かけら帳の画面には出さない（啓輔さん「やりとりは消してOK」2026-11-29）
+    func testMaterialsHidesVaultLog() {
+        let groups = [materialGroup("tayori"), materialGroup("vault-log"), materialGroup("ambient")]
+        XCTAssertEqual(MinatoMaterials.sortedGroups(groups).map(\.source), ["tayori", "ambient"])
+
+        let status = [materialStatus("vault-log", status: "error"), materialStatus("ambient", status: "error")]
+        XCTAssertEqual(MinatoMaterials.errors(status).map(\.source), ["ambient"])
+    }
 }

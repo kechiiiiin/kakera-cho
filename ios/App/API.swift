@@ -336,7 +336,7 @@ final class API: @unchecked Sendable {
         try await call(.minato, "GET", "/api/materials", query: [URLQueryItem(name: "date", value: day)])
     }
 
-    /// 今すぐ集める（その日の分）。Mac から送るもの（vault の log・Mac の作業）は次の送り出しを待つ
+    /// 今すぐ集める（その日の分）。Mac から送るもの（Mac の作業）は次の送り出しを待つ
     func collect(on day: String) async throws -> CollectResponse {
         try await call(.minato, "POST", "/api/collect", json: ["date": day])
     }

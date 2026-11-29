@@ -15,7 +15,10 @@ final class MinatoMaterials {
     private var day = ""
 
     /// 並べる順（本人の挙げた順）。ここに無いものは後ろに港の順で
-    static let order = ["tayori", "nobu", "health", "weather", "vault-log", "ambient", "hevy"]
+    nonisolated static let order = ["tayori", "nobu", "health", "weather", "ambient", "hevy"]
+
+    /// かけら帳の画面には出さない出どころ。港の収集は続ける（啓輔さん「やりとりは消してOK」2026-11-29）
+    nonisolated static let hidden: Set<String> = ["vault-log"]
 
     static func title(_ g: MaterialGroup) -> String {
         switch g.source {
@@ -23,21 +26,26 @@ final class MinatoMaterials {
         case "nobu": return "本"
         case "health": return "からだ帳"
         case "weather": return "天気"
-        case "vault-log": return "ヘスティアとのやりとり"
         case "ambient": return "Mac の作業"
         case "hevy": return "筋トレ（Hevy）"
         default: return g.label
         }
     }
 
-    var sortedGroups: [MaterialGroup] {
-        groups.filter { !$0.items.isEmpty }.sorted { a, b in
+    var sortedGroups: [MaterialGroup] { Self.sortedGroups(groups) }
+
+    /// 港の最後の集めで error になった出どころ（材料が欠けている理由）。かけら帳に出さない出どころは除く
+    var errors: [MaterialStatus] { Self.errors(status) }
+
+    nonisolated static func sortedGroups(_ groups: [MaterialGroup]) -> [MaterialGroup] {
+        groups.filter { !$0.items.isEmpty && !Self.hidden.contains($0.source) }.sorted { a, b in
             (Self.order.firstIndex(of: a.source) ?? 99) < (Self.order.firstIndex(of: b.source) ?? 99)
         }
     }
 
-    /// 港の最後の集めで error になった出どころ（材料が欠けている理由）
-    var errors: [MaterialStatus] { status.filter { $0.status == "error" } }
+    nonisolated static func errors(_ status: [MaterialStatus]) -> [MaterialStatus] {
+        status.filter { $0.status == "error" && !Self.hidden.contains($0.source) }
+    }
 
     func load(_ day: String) async {
         if self.day != day {
@@ -78,7 +86,7 @@ final class MinatoMaterials {
                 let what = res.status == "skipped" ? "見送り" : "失敗"
                 return "\(res.label): \(what)" + (res.reason.map { "（\($0)）" } ?? "")
             }
-            collectNotes.append("Mac から送るもの（ヘスティアとのやりとり・Mac の作業）は次の送り出しで入ります")
+            collectNotes.append("Mac の作業は次の送り出しで入ります")
         } catch {
             collectedDay = target
             collectNotes = ["集められませんでした: \(error.localizedDescription)"]
@@ -109,7 +117,6 @@ final class MinatoMaterials {
     static func sub(_ m: Material) -> String? {
         switch m.source {
         case "tayori": return m.detail["feed_title"]?.string
-        case "vault-log": return m.detail["kind"]?.string
         case "health":
             if let k = m.detail["kcal"]?.number { return "\(Int(k.rounded()))kcal" }
             return nil
@@ -121,7 +128,6 @@ final class MinatoMaterials {
     }
 
     static func displayTitle(_ m: Material) -> String {
-        if m.source == "vault-log", let t = m.detail["title"]?.string { return t }
         return m.title
     }
 
