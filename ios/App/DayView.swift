@@ -68,7 +68,7 @@ struct DayView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     timelineSection
                     if API.shared.isConfigured(.kakera) {
-                        ChizuSection(pins: pins, track: kiseki, steps: minato.daySummary)
+                        ChizuSection(pins: pins, dots: dots, track: kiseki, steps: minato.daySummary)
                             .id("map")
                     }
                     MaterialsHeader(minato: minato, canCollect: API.shared.isConfigured(.minato)) {
@@ -276,6 +276,8 @@ struct DayView: View {
 
     /// 地図のピン（一覧の上から番号）と、行 id → 番号
     private var pins: [ChizuPin] { Chizu.pins(timeline, geocoded: yoteiGeo) }
+    /// 一覧には出さない住所の形の自動記録を、地図にだけ小さな点で残す
+    private var dots: [ChizuDot] { Chizu.dots(basho) }
 
     private func geocodeYotei() async {
         let names = calendar.events.filter { $0.location == nil }.compactMap(\.locationName)

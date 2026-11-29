@@ -156,6 +156,67 @@ final class DayPageTests: XCTestCase {
         XCTAssertEqual(Chizu.thin([1, 2, 3], to: 9), [1, 2, 3])
     }
 
+    // MARK: 名前のつかない自動記録（名前が住所の形の visit は一覧に出さない・地図は小さな点だけ・2026-11-29）
+
+    private func bashoNamed(_ id: String, name: String, source: String, lat: Double? = 35.0, lng: Double? = 139.0,
+                             at: String = "2026-11-27T12:00:00+09:00") -> Basho {
+        Basho(id: id, at: at, name: name, lat: lat, lng: lng, source: source, createdAt: at, updatedAt: at)
+    }
+
+    func testIsAddressOnlyMatchesAddressFormVisits() {
+        // 丁目を含む番地（天神2丁目1-1は公開の地名）
+        XCTAssertTrue(Basho.isAddressOnly(name: "天神2丁目1-1", source: "visit"))
+        // 丁目が無くても末尾が番地の形（数字-数字）
+        XCTAssertTrue(Basho.isAddressOnly(name: "天神2-1", source: "visit"))
+        // 地名も番地も取れなかったときの既定名
+        XCTAssertTrue(Basho.isAddressOnly(name: Houmon.fallbackName, source: "visit"))
+        // 施設名が付いた visit は住所の形ではない
+        XCTAssertFalse(Basho.isAddressOnly(name: "天神駅", source: "visit"))
+        // 手入力（manual）は名前が住所の形でもいつも false（今までどおり出す）
+        XCTAssertFalse(Basho.isAddressOnly(name: "天神2丁目1-1", source: "manual"))
+        XCTAssertFalse(Basho.isAddressOnly(name: Houmon.fallbackName, source: "manual"))
+    }
+
+    func testMergeHidesAddressOnlyVisitsFromTimelineButKeepsOthers() {
+        let items = DayPage.merge(
+            kakera: [],
+            basho: [
+                bashoNamed("B1", name: "天神2丁目1-1", source: "visit"),
+                bashoNamed("B2", name: "天神駅", source: "visit"),
+                bashoNamed("B3", name: "天神2丁目1-1", source: "manual"),
+                bashoNamed("B4", name: Houmon.fallbackName, source: "visit"),
+            ]
+        )
+        // 住所の形の自動記録（B1・B4）だけ一覧から消え、施設名のある visit（B2）と手入力（B3）は今までどおり出る
+        XCTAssertEqual(items.map(\.id).sorted(), ["basho-B2", "basho-B3"])
+    }
+
+    func testChizuDotsOnlyAddressOnlyVisitsWithCoordinates() {
+        let basho = [
+            bashoNamed("B1", name: "天神2丁目1-1", source: "visit"),
+            bashoNamed("B2", name: "天神駅", source: "visit"),
+            bashoNamed("B3", name: "天神2丁目1-1", source: "manual"),
+            bashoNamed("B4", name: "天神2-1", source: "visit", lat: nil, lng: nil), // 座標なしは出さない
+        ]
+        let dots = Chizu.dots(basho)
+        XCTAssertEqual(dots.map(\.id), ["B1"])
+    }
+
+    func testTimelineAndMapNumbersStayAlignedWhenAddressOnlyVisitIsHidden() {
+        let items = DayPage.merge(
+            kakera: [],
+            basho: [
+                bashoAt("B1", "2026-11-27T07:00:00+09:00", 35.0, 139.0),
+                bashoNamed("B2", name: "天神2丁目1-1", source: "visit", at: "2026-11-27T08:00:00+09:00"),
+                bashoAt("B3", "2026-11-27T09:00:00+09:00", 35.5, 139.5),
+            ]
+        )
+        // 一覧に出ない B2 は番号に数えない。一覧の番号と地図の番号は一致する
+        let pins = Chizu.pins(items)
+        XCTAssertEqual(pins.map(\.itemID), ["basho-B1", "basho-B3"])
+        XCTAssertEqual(pins.map(\.number), [1, 2])
+    }
+
     func testVisitIDIsStableULIDPerVisit() {
         let at = date("2026-11-27T14:05:31+09:00")
         let c = CLLocationCoordinate2D(latitude: 35.68123, longitude: 139.76712)

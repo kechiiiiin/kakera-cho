@@ -24,6 +24,18 @@ struct Basho: Codable, Identifiable, Hashable {
     var updatedAt: String
 
     var atDate: Date { JST.parse(at) ?? .distantPast }
+
+    /// 自動記録（source=visit）で、名前が住所の形（施設名が付いていない）かどうか。
+    /// 「丁目」「番地」を含む／末尾が番地の形（数字-数字）／取れなかったときの既定名「訪れた場所」のいずれか。
+    /// 手入力（manual）はいつも false（名前が住所の形でも一覧・地図とも今までどおり出す）。
+    /// 啓輔さん「名前のつかないような場所は地図上に記録されるだけで充分」（2026-11-29）
+    static func isAddressOnly(name: String, source: String) -> Bool {
+        guard source == "visit" else { return false }
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n == Houmon.fallbackName { return true }
+        if n.contains("丁目") || n.contains("番地") { return true }
+        return n.range(of: #"[0-9]+-[0-9]+$"#, options: .regularExpression) != nil
+    }
 }
 
 /// 一覧の写真（端末のライブラリから毎回読む・上げない）。別の日に撮って足した写真は shownAt をこの日の同じ時刻に置く
@@ -121,9 +133,11 @@ enum TimelineItem: Identifiable, Hashable {
 }
 
 enum DayPage {
-    /// かけら・場所・写真を時刻順に1本にする（同じ分は 予定→場所→写真→かけら）
+    /// かけら・場所・写真を時刻順に1本にする（同じ分は 予定→場所→写真→かけら）。
+    /// 名前が住所の形の自動記録（Basho.isAddressOnly）は一覧に出さない（地図には小さな点で残す・DayView 側）
     static func merge(kakera: [Kakera], basho: [Basho], photos: [TimelinePhoto] = [], yotei: [TimelineYotei] = []) -> [TimelineItem] {
-        (yotei.map(TimelineItem.yotei) + kakera.map(TimelineItem.kakera) + basho.map(TimelineItem.basho) + photos.map(TimelineItem.photo))
+        let shown = basho.filter { !Basho.isAddressOnly(name: $0.name, source: $0.source) }
+        return (yotei.map(TimelineItem.yotei) + kakera.map(TimelineItem.kakera) + shown.map(TimelineItem.basho) + photos.map(TimelineItem.photo))
             .sorted(by: TimelineItem.ordered)
     }
 

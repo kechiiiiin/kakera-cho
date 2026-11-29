@@ -204,15 +204,22 @@ enum KisekiQueue {
 
 @MainActor
 enum ChizuContent {
-    /// 軌跡がある日（2点以上）は軌跡を太い朱の線で描き、ピン同士の直線は描かない。無い日はピン同士を細い墨の線で結ぶ（今のまま）
+    /// 軌跡がある日（2点以上）は軌跡を太い朱の線で描き、ピン同士の直線は描かない。無い日はピン同士を細い墨の線で結ぶ（今のまま）。
+    /// dots（住所の形の自動記録）は番号なしの小さな点で出すだけ（線には加えない）
     @MapContentBuilder
-    static func content(pins: [ChizuPin], track: [TrackPoint], pinSize: CGFloat = 22) -> some MapContent {
+    static func content(pins: [ChizuPin], track: [TrackPoint], dots: [ChizuDot] = [], pinSize: CGFloat = 22) -> some MapContent {
         if track.count >= 2 {
             MapPolyline(coordinates: track.map(\.coordinate))
                 .stroke(Theme.accent, style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
         } else if pins.count >= 2 {
             MapPolyline(coordinates: pins.map(\.coordinate))
                 .stroke(Theme.ink.opacity(0.7), lineWidth: 2)
+        }
+        ForEach(dots) { d in
+            Annotation("", coordinate: d.coordinate, anchor: .center) {
+                ChizuSmallDot()
+            }
+            .annotationTitles(.hidden)
         }
         ForEach(pins) { p in
             Annotation(p.title, coordinate: p.coordinate, anchor: .center) {
@@ -223,9 +230,10 @@ enum ChizuContent {
         }
     }
 
-    /// 地図を作り直す鍵（ピンと軌跡の中身が変わったら変わる）
-    static func identity(pins: [ChizuPin], track: [TrackPoint]) -> String {
-        pins.map { "\($0.itemID)@\($0.lat),\($0.lng)" }.joined(separator: "|") + "#" + track.map(\.id).joined(separator: ",")
+    /// 地図を作り直す鍵（ピン・軌跡・点の中身が変わったら変わる）
+    static func identity(pins: [ChizuPin], track: [TrackPoint], dots: [ChizuDot] = []) -> String {
+        pins.map { "\($0.itemID)@\($0.lat),\($0.lng)" }.joined(separator: "|") + "#" + track.map(\.id).joined(separator: ",") +
+            "%" + dots.map(\.id).joined(separator: ",")
     }
 
     /// 地図の下の一行: 軌跡の移動距離と港の歩数（どちらかが無ければその分だけ）。軌跡が無い日は出さない（今のまま）
@@ -238,20 +246,22 @@ enum ChizuContent {
 /// 全画面の地図（指で動かせる・拡大できる・閉じられる）
 struct ChizuFullScreen: View {
     let pins: [ChizuPin]
+    let dots: [ChizuDot]
     let track: [TrackPoint]
     let summary: String?
     @State private var position: MapCameraPosition
     @Environment(\.dismiss) private var dismiss
 
-    init(pins: [ChizuPin], track: [TrackPoint], summary: String?, camera: MapCameraPosition) {
+    init(pins: [ChizuPin], dots: [ChizuDot] = [], track: [TrackPoint], summary: String?, camera: MapCameraPosition) {
         self.pins = pins
+        self.dots = dots
         self.track = track
         self.summary = summary
         _position = State(initialValue: camera)
     }
 
     var body: some View {
-        Map(position: $position) { ChizuContent.content(pins: pins, track: track, pinSize: 26) }
+        Map(position: $position) { ChizuContent.content(pins: pins, track: track, dots: dots, pinSize: 26) }
             .mapStyle(.standard(pointsOfInterest: .excludingAll))
             .ignoresSafeArea(edges: .bottom)
             .accessibilityIdentifier("chizuFull")

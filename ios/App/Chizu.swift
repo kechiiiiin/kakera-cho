@@ -19,7 +19,24 @@ struct ChizuPin: Identifiable, Hashable {
     var coordinate: CLLocationCoordinate2D { .init(latitude: lat, longitude: lng) }
 }
 
+/// 地図にだけ出す小さな点（番号なし）: 名前が住所の形の自動記録（Basho.isAddressOnly）。一覧の行にはならない
+struct ChizuDot: Identifiable, Hashable {
+    let id: String
+    let lat: Double
+    let lng: Double
+
+    var coordinate: CLLocationCoordinate2D { .init(latitude: lat, longitude: lng) }
+}
+
 enum Chizu {
+    /// 名前が住所の形の自動記録（座標があるものだけ）を、番号なしの小さな点として地図に残す
+    static func dots(_ basho: [Basho]) -> [ChizuDot] {
+        basho.filter { Basho.isAddressOnly(name: $0.name, source: $0.source) }.compactMap { b in
+            guard let lat = b.lat, let lng = b.lng else { return nil }
+            return ChizuDot(id: b.id, lat: lat, lng: lng)
+        }
+    }
+
     /// 一覧の並び（時刻順）のまま、座標のある行に 1 から番号を振る。写真はまとまりに1つ
     /// （まとまりの中で最初に位置のある写真。2026-11-29「写真をもっと大きく」）。
     /// 予定は位置が無くても場所の文字をジオコーディングした座標（geocoded・場所の文字 → 座標）があれば使う
@@ -115,6 +132,15 @@ enum YoteiGeocodeCache {
     }
 }
 
+/// 住所の形の自動記録用の小さな点（番号なし・ピンより控えめな墨の丸）
+struct ChizuSmallDot: View {
+    var size: CGFloat = 7
+
+    var body: some View {
+        Circle().fill(Theme.ink.opacity(0.45)).frame(width: size, height: size)
+    }
+}
+
 /// 番号の丸（一覧の行と地図のピンで同じ見た目）
 struct PinNumber: View {
     let number: Int
@@ -147,6 +173,8 @@ enum ChizuDefault {
 /// 「きょうの地図」。ピンも軌跡も無い日も同じ大きさの地図を出す（下に一行だけ添える）。押すと全画面の地図（指で動かせる）
 struct ChizuSection: View {
     let pins: [ChizuPin]
+    /// 番号なしの小さな点（名前が住所の形の自動記録）
+    var dots: [ChizuDot] = []
     /// その日の軌跡の点（時刻順・Web の GET /api/track）。2点以上で線を描く
     var track: [TrackPoint] = []
     /// 港の歩数（日付の下の一行と同じ出どころ・MinatoMaterials.daySummary）
@@ -177,11 +205,11 @@ struct ChizuSection: View {
             SectionHead(title: "きょうの地図", count: pins.count)
                 .padding(.bottom, -10)
             // 動かさない地図（ページを縦に送る指が地図を引きずらないように）。押すと全画面で動かせる地図
-            Map(position: $position, interactionModes: []) { ChizuContent.content(pins: pins, track: track) }
+            Map(position: $position, interactionModes: []) { ChizuContent.content(pins: pins, track: track, dots: dots) }
                 .mapStyle(.standard(pointsOfInterest: .excludingAll))
                 // 線（MapPolyline）は中身が変わっても描き直されないことがある（日を移ると前の日の線が残った）ので、
                 // ピンか軌跡が変わったら地図ごと作り直す
-                .id(ChizuContent.identity(pins: pins, track: track))
+                .id(ChizuContent.identity(pins: pins, track: track, dots: dots))
                 .frame(height: 260)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.line, lineWidth: Theme.hairline))
@@ -214,7 +242,7 @@ struct ChizuSection: View {
         .onChange(of: pins) { _, p in position = Self.camera(p, track: track) }
         .onChange(of: track) { _, t in position = Self.camera(pins, track: t) }
         .fullScreenCover(isPresented: $full) {
-            ChizuFullScreen(pins: pins, track: track, summary: summary, camera: Self.camera(pins, track: track))
+            ChizuFullScreen(pins: pins, dots: dots, track: track, summary: summary, camera: Self.camera(pins, track: track))
         }
     }
 }
