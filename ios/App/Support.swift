@@ -41,7 +41,35 @@ enum JST {
 
     /// 'YYYY-MM-DD'（JST）
     static func dayKey(_ d: Date) -> String { dayFormatter.string(from: d) }
-    static var todayKey: String { dayKey(Date()) }
+    static var todayKey: String { dayKey(now) }
+
+    /// いま。リリースでは Date() そのもの。
+    /// DEBUG だけ: 起動引数 `-kakeraDate YYYY-MM-DD`（または `YYYY-MM-DDTHH:mm`）で「今日」を固定する（make shot・UI テスト用）。
+    /// 時刻を書かなければその日の 21:00 から、起動してからの経過ぶんだけ進む
+    static var now: Date {
+        #if DEBUG
+        if let start = debugNowStart { return start.addingTimeInterval(Date().timeIntervalSince(launchedAt)) }
+        #endif
+        return Date()
+    }
+
+    #if DEBUG
+    private static let launchedAt = Date()
+    private static let debugNowStart: Date? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-kakeraDate"), args.index(after: i) < args.endIndex else { return nil }
+        let v = args[args.index(after: i)]
+        let parts = v.split(separator: "T", maxSplits: 1).map(String.init)
+        guard let r = dayRange(parts[0]) else { return nil }
+        var minutes = 21 * 60
+        if parts.count == 2 {
+            let hm = parts[1].split(separator: ":").compactMap { Int($0) }
+            guard hm.count == 2 else { return nil }
+            minutes = hm[0] * 60 + hm[1]
+        }
+        return r.start.addingTimeInterval(TimeInterval(minutes * 60))
+    }()
+    #endif
 
     /// その日の JST 0:00 と翌日 0:00
     static func dayRange(_ key: String) -> (start: Date, end: Date)? {

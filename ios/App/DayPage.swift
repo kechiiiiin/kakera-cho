@@ -150,7 +150,7 @@ enum DayPage {
     }
 
     /// 入力欄の時刻の初期値: 今日なら今。過去の日は最後の項目の1分後（その日を越えるなら越えない所まで）、項目が無ければ 12:00
-    static func defaultEntryDate(day: String, items: [TimelineItem], now: Date = Date()) -> Date {
+    static func defaultEntryDate(day: String, items: [TimelineItem], now: Date = JST.now) -> Date {
         guard let r = JST.dayRange(day), day < JST.dayKey(now) else { return now }
         if let last = items.map(\.date).max() {
             let next = last.addingTimeInterval(60)
@@ -160,7 +160,7 @@ enum DayPage {
     }
 
     /// 選べる時刻（その日の 0:00〜23:59。今日なら今まで）
-    static func entryRange(day: String, now: Date = Date()) -> ClosedRange<Date> {
+    static func entryRange(day: String, now: Date = JST.now) -> ClosedRange<Date> {
         guard let r = JST.dayRange(day) else { return now...now }
         let upper = min(r.end.addingTimeInterval(-60), now)
         return r.start...max(r.start, upper)
@@ -644,13 +644,13 @@ struct EntryDock: View {
 
     /// 欄の中の時刻（等幅）。押すと時刻の選び方が開く（システムの DatePicker を透明にして重ねる）
     private var timeChip: some View {
-        TimelineView(.everyMinute) { ctx in
-            let shown = followsNow ? ctx.date : at
+        TimelineView(.everyMinute) { _ in
+            let shown = followsNow ? JST.now : at
             Text(JST.time(shown))
                 .font(Theme.mono(12)).foregroundStyle(Theme.ink)
                 .padding(.horizontal, 6).frame(minHeight: 28)
                 .overlay {
-                    DatePicker("時刻", selection: Binding(get: { followsNow ? Date() : at }, set: { at = $0; onTimeChanged() }),
+                    DatePicker("時刻", selection: Binding(get: { followsNow ? JST.now : at }, set: { at = $0; onTimeChanged() }),
                                in: range, displayedComponents: .hourAndMinute)
                         .labelsHidden()
                         .environment(\.timeZone, JST.timeZone)

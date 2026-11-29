@@ -20,7 +20,7 @@ struct DayView: View {
     @State private var dayError: String?
     /// 場所を読み終えた日（読み終える前は入力欄で足させない）
     @State private var loadedDay: String?
-    @State private var entryAt = Date()
+    @State private var entryAt = JST.now
     @State private var entryText = ""
     @State private var entryDay: String?
     /// 下の帯の時刻を手で変えた（変えるまでは、今日なら今の時刻に付いていく）
@@ -63,15 +63,18 @@ struct DayView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     timelineSection
                     if API.shared.isConfigured(.kakera) {
                         ChizuSection(pins: pins, track: kiseki, steps: minato.daySummary)
+                            .id("map")
                     }
                     MaterialsHeader(minato: minato, canCollect: API.shared.isConfigured(.minato)) {
                         Task { await minato.collectNow() }
                     }
+                    .id("materials")
                     PhotosNote(photos: photos, used: used, busy: busy != nil) { makeFromPhotos($0) }
                     PlacesNote(places: places, used: used) { makeFromPlace($0) }
                     minatoSection
@@ -79,6 +82,11 @@ struct DayView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
                 .padding(.bottom, 24)
+            }
+            #if DEBUG
+            // 検査（make shot）: 起動引数 -kakeraScrollTo map|materials で、読み終えたあとその節まで送る
+            .task { await debugScroll(proxy) }
+            #endif
             }
             .background(Theme.paper.ignoresSafeArea())
             .refreshable { await reload() }
@@ -423,6 +431,16 @@ struct DayView: View {
         }
     }
 
+    #if DEBUG
+    private func debugScroll(_ proxy: ScrollViewProxy) async {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-kakeraScrollTo"), args.index(after: i) < args.endIndex else { return }
+        let target = args[args.index(after: i)]
+        try? await Task.sleep(for: .seconds(1.5))
+        withAnimation(nil) { proxy.scrollTo(target, anchor: .top) }
+    }
+    #endif
+
     /// 検査だけ（DEBUG）: 起動引数 -kakeraSeedEvents YYYY-MM-DD で検証用のカレンダーに予定を入れる
     private func seedEventsIfAsked() {
         #if DEBUG
@@ -541,7 +559,7 @@ struct DayView: View {
     /// 下の帯の時刻（今日で触っていなければ今。その日の範囲に収める）
     private var effectiveEntryAt: Date {
         let range = DayPage.entryRange(day: day)
-        let at = isToday && !entryTimeTouched ? Date() : entryAt
+        let at = isToday && !entryTimeTouched ? JST.now : entryAt
         return min(max(at, range.lowerBound), range.upperBound)
     }
 
@@ -624,7 +642,7 @@ struct DayView: View {
     private func makeFromPhotos(_ assets: [PHAsset]) {
         let sorted = assets.sorted { ($0.creationDate ?? .distantFuture) < ($1.creationDate ?? .distantFuture) }
         guard !sorted.isEmpty else { return }
-        let at = sorted.first?.creationDate ?? Date()
+        let at = sorted.first?.creationDate ?? JST.now
         var d = Draft.new(at: at, photoAssetIDs: sorted.map(\.localIdentifier))
         Task {
             var urls: [String] = []
@@ -647,7 +665,7 @@ struct DayView: View {
 
     /// 港の材料から書きかけを開く。時刻は材料の時刻、無ければ書いた時刻（いま）
     private func makeFromMaterial(_ m: Material) {
-        let at = m.occurredDate ?? Date()
+        let at = m.occurredDate ?? JST.now
         if let item = m.tayoriItemID {
             draft = .new(body: MinatoMaterials.body(m), at: at, tayoriItemID: item)
         } else {

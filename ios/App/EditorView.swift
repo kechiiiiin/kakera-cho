@@ -180,7 +180,7 @@ struct EditorView: View {
             .padding(.horizontal, 14).frame(minHeight: 36)
             .overlay(Capsule().strokeBorder(Theme.line, lineWidth: Theme.hairline))
             .overlay {
-                DatePicker("書いた日時", selection: $draft.writtenAt, in: ...Date().addingTimeInterval(60), displayedComponents: components)
+                DatePicker("書いた日時", selection: $draft.writtenAt, in: ...JST.now.addingTimeInterval(60), displayedComponents: components)
                     .labelsHidden()
                     .environment(\.timeZone, JST.timeZone)
                     .colorMultiply(.clear)

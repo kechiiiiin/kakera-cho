@@ -1,21 +1,22 @@
 # かけら帳（kakera-cho）iOS — よく使う手順（便り tayori/ios と同じ組み立て）
 #
+# ---- 小さな直しを数分で確かめる（ふだんはこれだけ） ----
+#   make fixture    置いておく検証用の環境を作る（作り直しも同じ・冪等）。ios/build/fixture/ に検証用のかけら帳と港の D1・擬似写真、
+#                   専用のシミュレータ Kakera-Fixture（写真・予定・軌跡入り）。啓輔さんの .wrangler/state には触らない
+#   make dev-up     検証用のかけら帳（:4321）と港（:8793）を裏で立てる（二重には立てない）。make dev-down で止める・make dev-status
+#   make shot DATE=2026-11-27 [NAME=名前] [ARGS="-kakeraScrollTo map"] [WAIT=秒]
+#                   差分ビルド → 入れ直し → 「今日」を DATE にして開き → build/shot-NAME.png。XCUITest は使わない
+#   make unit       単体テスト（Tests/ の XCTest だけ。UI テストは入らない）。make test も同じ
+#
+# ---- そのほか ----
 #   make generate   xcodegen で .xcodeproj を作る（生成物はコミットしない）。全画面 SwiftUI（WebView は使わない・かけら帳ネイティブ化設計）
-#   make test       XCTest（Web から移した決まり・書く欄の往復）をシミュレータで回す
 #   make fixtures   Swift に移した決まりの期待値を Web の関数（src/lib）から書き出す（Tests/Fixtures/rules.json・コミットする）
 #   make roundtrip  本番の全かけらの本文を読み取りだけで取り出し（wrangler d1 execute --remote の SELECT・build/ に置く・gitignore）、
 #                   書く欄に入れて触らずに出すと1文字も変わらないことを XCTest で確かめる
 #   make sim        シミュレータ向けにビルドだけ通す（Team ID 不要・アドホック署名）
-#   make run-local  シミュレータで起動し、ローカルの Worker（かけら帳 astro dev :4321・港 ~/work/minato の npm run dev :8793）に向ける
-#                   読んだ記事は港の tayori から読む（アプリは便りを直接呼ばない）。港をローカルで回すと出どころの秘密が無いので
-#                   cron の材料はスキップになる（vault-log は MINATO_URL=http://127.0.0.1:8793 node scripts/send-to-minato.mjs で入る）
-#   make shots      1日のページを実画面で通す UI テスト（ローカルのかけら帳 :4321 が要る）。スクリーンショットは build/stage1-*.png
-#   make shots-photos  段階2（写真）の実画面。写真の許可を取り消し、build/stage2-media の写真を入れてから回す（build/stage2-*.png）
-#   make shots-events  段階3（予定）の実画面。カレンダーの許可を取り消して許可の流れから通し、最後に拒否の画面も見る（build/stage3-*.png）
-#   make shots-chizu  段階4（地図・訪問）の実画面。位置の許可を取り消してから回す（build/stage4-*.png・stage4-google-url.txt）
-#   make shots-tsuki  段階5（月カレンダー・検索・書き出し）の実画面（build/stage5-*.png）
-#   make shots-kiseki  移動の軌跡の実画面。擬似の軌跡（福岡〜北九州・福岡市内）を送って地図の線・全画面・下の一行を見る（build/track-*.png）
-#   make shots-c2   見た目の刷新「C 丸 時間の帳」の実画面。写真・予定・場所・かけら・軌跡の日、何も無い日、下の帯、☰、月、ほかの画面（build/c2-*.png）
+#   make run-local  シミュレータ Kakera-iPhone で起動し、ローカルの Worker（かけら帳 :4321・港 :8793）に向ける
+#   make shots / shots-photos / shots-events / shots-chizu / shots-tsuki / shots-kiseki / shots-c2
+#                   UI テスト（XCUITest・Kakera-iPhone）。⚠️ 日付に依存して落ちるもの・今の画面に合っていないものが残っている（未整理）
 #   make run-local-minato-prod  かけら帳はローカル・港は本番（読むだけ。トークンはアプリのキーチェーンに入っていること）
 #   make archive    TestFlight 向けアーカイブ（Release・自動署名）。サービストークンをこの Mac のキーチェーンから埋め込む
 #   make export-testflight  .ipa を build/export/ に書き出す（送らない）
@@ -33,6 +34,8 @@ TEAM   ?= $(shell cat $(CONF)/team-id 2>/dev/null)
 export KAKERA_TEAM_ID = $(TEAM)
 PHONE_SIM  = Kakera-iPhone
 PHONE_TYPE = iPhone 17
+# 検証用のシミュレータ（make fixture が作る・写真と予定入り）。shot・unit・shots-* はこれを使う
+SIM       ?= Kakera-Fixture
 LOCAL_KAKERA = http://127.0.0.1:4321
 LOCAL_MINATO = http://127.0.0.1:8793
 APP     = build-sim/Build/Products/Debug-iphonesimulator/Kakera.app
@@ -42,17 +45,57 @@ ARCHIVE = build/Kakera.xcarchive
 KC_SERVICE ?= kakera-token
 SECRETS = Secrets.xcconfig
 
-.PHONY: shots shots-photos shots-events shots-chizu shots-tsuki shots-kiseki shots-c2 generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload export-testflight release require-team require-asc-key
+.PHONY: fixture dev-up dev-down dev-status shot unit app shots shots-photos shots-events shots-chizu \
+	shots-tsuki shots-kiseki shots-c2 generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload \
+	export-testflight release require-team require-asc-key require-sim FORCE
 
+# ---------------- 生成とビルド（変わったときだけ） ----------------
+# .xcodeproj は project.yml かファイルの並び（足した・消した）が変わったときだけ作り直す（中身の変更では作り直さない）
+build/.srclist: FORCE
+	@mkdir -p build
+	@find App Tests UITests -type f | sort > $@.tmp; if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
+$(PROJECT)/project.pbxproj: project.yml build/.srclist
+	xcodegen generate --quiet
 generate:
 	xcodegen generate
 
-test: generate
+require-sim:
+	@xcrun simctl list devices | grep -q "$(SIM) (" || { echo "❌ シミュレータ $(SIM) がありません。先に make fixture"; exit 1; }
+
+DEST = -destination 'platform=iOS Simulator,name=$(SIM)'
+XCB  = xcodebuild -project $(PROJECT) -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- $(DEST)
+APP_SRC := $(shell find App -type f 2>/dev/null) project.yml
+
+# アプリだけ（App/ が変わったときだけ xcodebuild を呼ぶ）
+build/.app-built: $(PROJECT)/project.pbxproj $(APP_SRC) | require-sim
+	@set -o pipefail; $(XCB) -scheme $(SCHEME) build 2>&1 | tee build/app-build.log | grep -E '(error|warning):|BUILD (SUCCEEDED|FAILED)' | grep -v 'BUILD SUCCEEDED' || true
+	@grep -q 'BUILD SUCCEEDED' build/app-build.log || { echo "❌ ビルドに失敗（build/app-build.log）"; exit 1; }
+	@touch $@
+app: build/.app-built
+
+# ---------------- 小さな直しを数分で確かめる ----------------
+fixture: $(PROJECT)/project.pbxproj
+	SIM=$(SIM) scripts/fixture.sh
+
+dev-up:
+	@scripts/dev.sh up
+dev-down:
+	@scripts/dev.sh down
+dev-status:
+	@scripts/dev.sh status
+
+shot: build/.app-built
+	@SIM=$(SIM) DATE="$(DATE)" NAME="$(NAME)" ARGS="$(ARGS)" WAIT="$(WAIT)" scripts/shot.sh
+
+# 単体テスト（スキーム Kakera のテストは KakeraTests だけ。UI テストはスキーム KakeraShots）
+UNIT_SIM = $(SIM)
+unit: $(PROJECT)/project.pbxproj
 	@mkdir -p build
-	@xcrun simctl list devices | grep -q "$(PHONE_SIM) (" || xcrun simctl create "$(PHONE_SIM)" "$(PHONE_TYPE)" > /dev/null
-	@set -o pipefail; xcodebuild -project $(PROJECT) -scheme $(SCHEME) -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' \
-	  -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- test 2>&1 | tee build/test.log | \
-	  grep -E "(error|warning):|Test Suite '.*' (passed|failed)|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|roundtrip"
+	@xcrun simctl list devices | grep -q "$(UNIT_SIM) (" || xcrun simctl create "$(UNIT_SIM)" "$(PHONE_TYPE)" > /dev/null
+	@set -o pipefail; xcodebuild -project $(PROJECT) -scheme $(SCHEME) -destination 'platform=iOS Simulator,name=$(UNIT_SIM)' \
+	  -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- -only-testing:KakeraTests test 2>&1 | tee build/test.log | \
+	  grep -E "(error|warning):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+test: unit
 
 fixtures:
 	@mkdir -p build
@@ -83,6 +126,7 @@ run-local: sim
 	xcrun simctl install "$(PHONE_SIM)" $(APP)
 	xcrun simctl launch --terminate-running-process "$(PHONE_SIM)" $(BUNDLE) -kakeraBaseURL $(LOCAL_KAKERA) -minatoBaseURL $(LOCAL_MINATO)
 
+# ---------------- UI テスト（今までどおり・Kakera-iPhone・ローカルのサーバーが要る） ----------------
 # 写真の許可は先に与えておく（許可の確認が出ると操作が止まる）。KAKERA_SHOTS は TEST_RUNNER_ で UI テストへ渡る
 shots: generate
 	@mkdir -p build
@@ -226,6 +270,8 @@ release: archive upload
 icon:
 	swift scripts/gen-icon.swift App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
 
+# 検証用の環境（build/fixture）は残す。消すなら rm -rf build/fixture（作り直しは make fixture）
 clean:
-	rm -rf build build-sim build-sim.log $(PROJECT)
+	find build -mindepth 1 -maxdepth 1 ! -name fixture -exec rm -rf {} + 2>/dev/null || true
+	rm -rf build-sim build-sim.log $(PROJECT)
 	rm -f Secrets.xcconfig
