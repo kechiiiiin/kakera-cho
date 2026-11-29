@@ -5,7 +5,7 @@ import SwiftUI
 /// 日ごとの画面（1日1ページの手帳・かけら帳1日のページ設計）: 日付を左右で移る（既定は今日）。
 /// 見た目は 2026-11-28 の刷新「C 丸 時間の帳」（設計書の「見た目の刷新」）。並びは
 /// 上の帯（かけら帳・‹ 日付 ›・☰）→ 見出し「きょう n件」→ 時ごとの段の一覧 → きょうの地図 → 思い出す材料（写真・行った場所・港の材料）、
-/// 下の帯（か｜場｜写・丸い入力欄・朱の ＋）はいつも出てキーボードの上に上がる。
+/// 下の帯（丸い入力欄・朱の ＋・「…」）はいつも出てキーボードの上に上がる。帯はかけら専用、場所と写真は「…」から（2026-11-29）。
 /// API は Web と同じ（/api/kakera・/api/day/:date・/api/place）
 struct DayView: View {
     @State private var day = JST.todayKey
@@ -20,7 +20,6 @@ struct DayView: View {
     @State private var dayError: String?
     /// 場所を読み終えた日（読み終える前は入力欄で足させない）
     @State private var loadedDay: String?
-    @State private var entryKind: EntryKind = .kakera
     @State private var entryAt = Date()
     @State private var entryText = ""
     @State private var entryDay: String?
@@ -28,6 +27,9 @@ struct DayView: View {
     @State private var entryTimeTouched = false
     @State private var adding = false
     @FocusState private var entryFocused: Bool
+    /// 「…」→「場所を足す」の小さなシート（場所と写真は自動で入るので、手で足すのはここだけ）
+    @State private var showAddPlace = false
+    @State private var addingPlace = false
     /// 一覧から外した写真（D1 の timeline_hidden・kind=photo）。読めなければ空（全部出す）
     @State private var hiddenPhotos: Set<String> = []
     /// 別の日に撮って足した写真（端末の UserDefaults の印から引いたもの）
@@ -126,6 +128,11 @@ struct DayView: View {
             }
             .sheet(isPresented: $showSettings, onDismiss: { configVersion += 1 }) { SettingsView() }
             .sheet(isPresented: $showMonth) { TsukiSheet(current: day) { day = $0 } }
+            .sheet(isPresented: $showAddPlace) {
+                AddPlaceSheet(at: effectiveEntryAt, range: DayPage.entryRange(day: day), adding: addingPlace) { name, at in
+                    addPlace(name: name, at: at)
+                }
+            }
             .sheet(isPresented: $showSearch) { DaySearchSheet { day = $0 } }
             // 閉じたら、かたちの札が付いた・外れたかけらを読み直す
             .fullScreenCover(item: $web, onDismiss: { Task { await reload() } }) { start in
@@ -463,32 +470,43 @@ struct DayView: View {
 
     // MARK: 追加・削除
 
-    /// 入力欄の追加。かけらは本文そのまま POST /api/kakera、場所は端末で座標を引いてから POST /api/place
+    /// 下の帯の追加。かけらの本文そのまま POST /api/kakera（帯はかけら専用・2026-11-29）
     private func addEntry() {
         let target = day
         let text = entryText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !adding else { return }
         let at = effectiveEntryAt
-        let kind = entryKind
         adding = true
         Task {
             defer { adding = false }
             do {
-                switch kind {
-                case .kakera:
-                    let k = try await API.shared.createKakera(id: ULID.make(), body: text, writtenAt: JST.writtenAt(at))
-                    if target == day { kakera.append(k) }
-                case .basho:
-                    let name = text.replacingOccurrences(of: "\n", with: " ")
-                    let coordinate = await BashoGeocoder.coordinate(for: name)
-                    let b = try await API.shared.createBasho(id: ULID.make(), at: JST.writtenAt(at), name: name, coordinate: coordinate)
-                    if target == day { basho.append(b) }
-                    if coordinate == nil { Toast.shared.say("位置は見つかりませんでした（名前だけ残しました）") }
-                }
+                let k = try await API.shared.createKakera(id: ULID.make(), body: text, writtenAt: JST.writtenAt(at))
+                if target == day { kakera.append(k) }
                 guard target == day else { return }
                 entryText = ""
                 entryAt = DayPage.defaultEntryDate(day: day, items: timeline)
                 entryTimeTouched = false
+            } catch {
+                alert = "追加できませんでした: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// 「…」→「場所を足す」で入れた場所。端末で座標を引いてから POST /api/place（今の場所の追加と同じ動き）
+    private func addPlace(name: String, at: Date) {
+        let target = day
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+        guard !trimmed.isEmpty, !addingPlace else { return }
+        addingPlace = true
+        Task {
+            defer { addingPlace = false }
+            do {
+                let coordinate = await BashoGeocoder.coordinate(for: trimmed)
+                let b = try await API.shared.createBasho(id: ULID.make(), at: JST.writtenAt(at), name: trimmed, coordinate: coordinate)
+                if target == day { basho.append(b) }
+                if coordinate == nil { Toast.shared.say("位置は見つかりませんでした（名前だけ残しました）") }
+                guard target == day else { return }
+                showAddPlace = false
             } catch {
                 alert = "追加できませんでした: \(error.localizedDescription)"
             }
@@ -528,12 +546,13 @@ struct DayView: View {
 
     /// 下の帯（いつも出る・キーボードの上に上がる）。空のまま ＋ なら書く画面を帯の時刻で開く
     private var entryDock: some View {
-        EntryDock(kind: $entryKind, at: $entryAt, text: $entryText, followsNow: isToday && !entryTimeTouched,
+        EntryDock(at: $entryAt, text: $entryText, followsNow: isToday && !entryTimeTouched,
                   range: DayPage.entryRange(day: day), adding: adding, enabled: loadedKakera && loadedDay == day,
                   configured: configured, focused: $entryFocused, pickedPhotos: $pickedPhotos,
                   onTimeChanged: { entryTimeTouched = true },
                   onAdd: { addEntry() },
-                  onWrite: { entryFocused = false; draft = .new(at: effectiveEntryAt) })
+                  onWrite: { entryFocused = false; draft = .new(at: effectiveEntryAt) },
+                  onAddPlace: { showAddPlace = true })
     }
 
     // MARK: 港の材料

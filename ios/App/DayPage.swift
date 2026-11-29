@@ -4,7 +4,8 @@ import PhotosUI
 import SwiftUI
 
 // 1日のページの部品（かけら帳1日のページ設計・段階1〜2）: きょうの一覧（かけら＋場所＋写真を時刻順）・入力欄。
-// 見た目は 2026-11-28 の刷新「C 丸 時間の帳」: 一覧は時ごとの段（左に時、行の左に分）、入力は下の帯（か｜場｜写・丸い欄・朱の ＋）。
+// 見た目は 2026-11-28 の刷新「C 丸 時間の帳」: 一覧は時ごとの段（左に時、行の左に分）、入力は下の帯（丸い欄・朱の ＋・「…」）。
+// 2026-11-29 下の帯をかけら専用に: 場所と写真は自動で入るので、手で足すのは「…」のメニューから。
 // 気分のハンコは 2026-11-28 に画面から外した（D1 の day・/api/day はそのまま残す）。
 // Web の src/lib/kakera/day-input.ts（場所の検査）・day-db.ts（Place の形）・
 // src/pages/api/day/[date].ts・src/pages/api/place/ と対になる。並べ方と時刻の初期値は DayPage に置いて XCTest で確かめる。
@@ -458,19 +459,12 @@ struct HourRowFrame<Content: View>: View {
 
 // MARK: - 下の帯（いつも出る・キーボードの上に上がる）
 
-enum EntryKind: String, CaseIterable, Identifiable {
-    case kakera, basho
-    var id: String { rawValue }
-    /// 下の帯の丸い切り替えの字
-    var label: String { self == .kakera ? "か" : "場" }
-    var placeholder: String { self == .kakera ? "かけらを書く" : "場所の名前" }
-}
-
-/// 下の帯: 「か｜場｜写」の丸い切り替え・丸い入力欄（中に時刻。押すと変えられる）・朱の丸い ＋。
-/// ＋ は、文字があれば一覧へ追加（かけら・場所）、かけらで空のままなら書く画面（EditorView）。「写」は写真ピッカー。
-/// **追加はボタンだけ**（onSubmit を付けない。日本語入力の確定の Enter で追加しない。かけらの欄の Enter は改行）
+/// 下の帯: 丸い入力欄（中に時刻。押すと変えられる）・朱の丸い ＋・小さな「…」。
+/// 場所と写真は自動で入るので、帯はかけら専用（2026-11-29「下の帯をかけら専用に」）。
+/// ＋ は、文字があれば一覧へかけらを追加、空のままなら書く画面（EditorView）。
+/// 「…」は手で足すときだけのメニュー（場所を足す・写真を足す）。
+/// **追加はボタンだけ**（onSubmit を付けない。日本語入力の確定の Enter で追加しない。欄の Enter は改行）
 struct EntryDock: View {
-    @Binding var kind: EntryKind
     @Binding var at: Date
     @Binding var text: String
     /// 今日で、時刻をまだ触っていない（欄の時刻は今に付いていく）
@@ -479,25 +473,28 @@ struct EntryDock: View {
     let adding: Bool
     /// その日を読み終えた（読み終える前は一覧へ足させない）
     let enabled: Bool
-    /// かけら帳につながる（書く画面・写真）
+    /// かけら帳につながる（書く画面・写真・場所）
     let configured: Bool
     var focused: FocusState<Bool>.Binding
     @Binding var pickedPhotos: [PhotosPickerItem]
     let onTimeChanged: () -> Void
     let onAdd: () -> Void
     let onWrite: () -> Void
+    let onAddPlace: () -> Void
+
+    @State private var showPhotoPicker = false
 
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canPress: Bool {
         guard configured, !adding else { return false }
-        return isEmpty ? kind == .kakera : enabled
+        return isEmpty || enabled
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Rule()
-            HStack(alignment: .bottom, spacing: 8) {
-                segment
+            HStack(alignment: .center, spacing: 8) {
+                moreButton
                 field
                 Button {
                     if isEmpty { onWrite() } else { onAdd() }
@@ -512,54 +509,37 @@ struct EntryDock: View {
             .padding(.horizontal, 14).padding(.top, 9).padding(.bottom, 8)
         }
         .background(Theme.paper.ignoresSafeArea(edges: .bottom))
+        // 写真ピッカー（「…」の「写真を足す」から）。外した写真なら一覧に戻し、別の日の写真ならこの日の一覧に足す（アップロードはしない）
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos, matching: .images, photoLibrary: .shared())
     }
 
-    /// か｜場｜写（選んでいる方は墨の塗りに地の字。写は押すとピッカー）
-    private var segment: some View {
-        HStack(spacing: 0) {
-            ForEach(EntryKind.allCases) { k in
-                let on = kind == k
-                Button { kind = k } label: {
-                    Text(k.label).font(Theme.gothic(12.5, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Theme.paper : Theme.muted)
-                        .frame(width: 32, height: 38)
-                        .background(on ? Theme.ink : Color.clear)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(k == .kakera ? "かけら" : "場所")
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .accessibilityIdentifier("entryKind-\(k.rawValue)")
-            }
-            // 写真ピッカー。外した写真なら一覧に戻し、別の日の写真ならこの日の一覧に足す（アップロードはしない）
-            PhotosPicker(selection: $pickedPhotos, matching: .images, photoLibrary: .shared()) {
-                Text("写").font(Theme.gothic(12.5)).foregroundStyle(Theme.muted)
-                    .frame(width: 32, height: 38)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!configured)
-            .accessibilityLabel("写真を追加")
-            .accessibilityIdentifier("addPhotos")
+    /// 手で足すときだけのメニュー（場所と写真は自動で入るので、ここにだけ置く）。小さな丸い灰の枠（Theme のトーン）
+    private var moreButton: some View {
+        Menu {
+            Button("場所を足す", action: onAddPlace).disabled(!configured).accessibilityIdentifier("addPlace")
+            Button("写真を足す") { showPhotoPicker = true }.disabled(!configured).accessibilityIdentifier("addPhotos")
+        } label: {
+            Text("…").font(Theme.gothic(15, weight: .medium)).foregroundStyle(Theme.muted)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
         }
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: Theme.hairline))
-        .padding(.bottom, 1)
+        .buttonStyle(.plain)
+        .overlay(Circle().strokeBorder(Theme.line, lineWidth: Theme.hairline))
+        .accessibilityLabel("もっと")
+        .accessibilityIdentifier("entryMore")
     }
 
     private var field: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            // か｜場 を切り替えても同じ欄のまま（キーボードを下げない）。場所の改行は足すときに空白にする（DayView.addEntry）
-            TextField(kind.placeholder, text: $text, axis: .vertical)
-            .lineLimit(1...(kind == .kakera ? 5 : 2))
+        HStack(alignment: .center, spacing: 6) {
+            TextField("かけらを書く", text: $text, axis: .vertical)
+            .lineLimit(1...5)
             .focused(focused)
             .font(Theme.gothic(15))
             .foregroundStyle(Theme.ink)
-            .padding(.vertical, 10)
             .accessibilityIdentifier("entryText")
-            timeChip.padding(.bottom, 6)
+            timeChip
         }
-        .padding(.leading, 16).padding(.trailing, 8)
+        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 6)
         .frame(minHeight: 40)
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.line, lineWidth: Theme.hairline))
     }
@@ -584,6 +564,56 @@ struct EntryDock: View {
                 .accessibilityLabel("時刻 \(JST.time(shown))")
                 .accessibilityIdentifier("entryTime")
         }
+    }
+}
+
+/// 「…」→「場所を足す」で開く小さなシート（.sheet・medium）。時刻（初期値は帯と同じ考え方）と名前を入れる。
+/// 追加の動きは今の場所の追加と同じ（ジオコーディング込み・DayView.addPlace が同じ API を呼ぶ）。
+/// **追加はボタンだけ**（onSubmit を付けない。日本語入力の確定の Enter で追加しない）
+struct AddPlaceSheet: View {
+    @State private var name = ""
+    @State var at: Date
+    let range: ClosedRange<Date>
+    let adding: Bool
+    let onAdd: (String, Date) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var isEmpty: Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                DatePicker("時刻", selection: $at, in: range, displayedComponents: .hourAndMinute)
+                    .environment(\.timeZone, JST.timeZone)
+                    .environment(\.locale, Locale(identifier: "ja_JP"))
+                    .font(Theme.gothic(15))
+                    .accessibilityIdentifier("addPlaceTime")
+                TextField("場所の名前", text: $name)
+                    .font(Theme.gothic(15))
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.line, lineWidth: Theme.hairline))
+                    .accessibilityIdentifier("addPlaceName")
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .navigationTitle("場所を足す")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("やめる") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if adding {
+                        ProgressView()
+                    } else {
+                        Button("足す") { onAdd(name, at) }
+                            .disabled(isEmpty)
+                            .accessibilityIdentifier("addPlaceSubmit")
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 

@@ -66,29 +66,30 @@ final class DayPageShots: XCTestCase {
         // 気分のハンコは出さない（2026-11-28 に外した）
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "kibun-")).count, 0)
 
-        // 場所を足す（Return では足さない）
+        // 場所を足す（「…」→「場所を足す」のシート。名前欄の Return では足さない）
         let field = byID("entryText")
-        scrollToShow(app.buttons["entryKind-basho"])
-        app.buttons["entryKind-basho"].tap()
-        scrollToShow(field)
-        field.tap()
-        field.typeText("東京駅\n")
-        sleep(2)
-        // 足すと欄は空に戻る。Return の後も文字が残っていれば足していない（下の帯はキーボードの上にあり、見える行の数では比べない）
-        XCTAssertTrue((field.value as? String ?? "").contains("東京駅"), "Return で追加しない")
+        scrollToShow(app.buttons["entryMore"])
+        app.buttons["entryMore"].tap()
+        let addPlaceItem = app.buttons["addPlace"]
+        XCTAssertTrue(addPlaceItem.waitForExistence(timeout: 5))
+        addPlaceItem.tap()
+        let placeName = app.textFields["addPlaceName"]
+        XCTAssertTrue(placeName.waitForExistence(timeout: 5))
+        placeName.tap()
+        placeName.typeText("東京駅\n")
+        sleep(1)
+        // Return の後も文字が残っていれば足していない（シートが開いたままなら足していない）
+        XCTAssertTrue((placeName.value as? String ?? "").contains("東京駅"), "Return で追加しない")
         shot("3-basho-typed")
-        scrollToShow(app.buttons["entryAdd"])
-        app.buttons["entryAdd"].tap()
-        XCTAssertTrue(waitFor(40) { !(self.field().value as? String ?? "").contains("東京駅") }, "足すと欄が空に戻る")
+        app.buttons["addPlaceSubmit"].tap()
+        XCTAssertTrue(waitFor(40) { !placeName.exists }, "足すとシートが閉じる")
         scrollToShow(text("東京駅"))
         XCTAssertTrue(text("東京駅").exists)
         app.swipeDown(); app.swipeDown(); app.swipeDown()
         sleep(1)
         shot("4-basho-added")
 
-        // かけらを足す
-        scrollToShow(app.buttons["entryKind-kakera"])
-        app.buttons["entryKind-kakera"].tap()
+        // かけらを足す（下の帯はかけら専用）
         scrollToShow(field)
         field.tap()
         field.typeText("入力欄から足したかけら")

@@ -66,6 +66,16 @@ final class DayPageC2Shots: XCTestCase {
         if let shots { try? png.write(to: shots.appendingPathComponent("c2-\(name).png")) }
     }
 
+    /// 下の帯をかけら専用にした直し（2026-11-29）の見どころだけ、別名で残す（dock2-*.png）
+    private func shotDock(_ name: String) {
+        let png = XCUIScreen.main.screenshot().pngRepresentation
+        let a = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        a.name = "dock2-\(name)"
+        a.lifetime = .keepAlways
+        add(a)
+        if let shots { try? png.write(to: shots.appendingPathComponent("dock2-\(name).png")) }
+    }
+
     private func any(_ pred: String, _ arg: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: pred, arg)).firstMatch
     }
@@ -166,20 +176,33 @@ final class DayPageC2Shots: XCTestCase {
         app.buttons["やめる"].firstMatch.tap()
         if app.buttons["捨てる"].waitForExistence(timeout: 2) { app.buttons["捨てる"].tap() }
 
-        // 下の帯: 欄を押すとキーボードの上に上がる
+        // 下の帯（かけら専用・2026-11-29）: 空の帯
+        shotDock("1-empty")
+        // 欄を押すとキーボードの上に上がる
         let field = byID("entryText")
         field.tap()
         sleep(1)
         shot("7-dock-keyboard")
+        shotDock("2-keyboard")
         field.typeText("帯から書くかけら")
         sleep(1)
         shot("7b-dock-typed")
-        app.buttons["entryKind-basho"].tap()
-        sleep(1)
-        shot("7c-dock-basho")
+        shotDock("3-typed")
         // 足さずに置いておく（＋ は押さない）。キーボードを下げる
-        app.buttons["entryKind-kakera"].tap()
         app.swipeDown()
+
+        // 「…」: 場所・写真は自動で入るので、手で足すのはここだけ
+        app.buttons["entryMore"].tap()
+        sleep(1)
+        shot("7c-dock-menu")
+        shotDock("4-menu")
+        app.buttons["addPlace"].tap()
+        let placeName = app.textFields["addPlaceName"]
+        XCTAssertTrue(placeName.waitForExistence(timeout: 10))
+        sleep(1)
+        shot("7d-dock-add-place")
+        shotDock("5-add-place-sheet")
+        app.buttons["やめる"].firstMatch.tap() // 送らずに閉じる（この日は place の試験データが無い）
 
         // ☰
         app.buttons["openMenu"].tap()
