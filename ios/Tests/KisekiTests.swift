@@ -109,6 +109,17 @@ final class KisekiTests: XCTestCase {
         XCTAssertEqual(ChizuSection.camera([pin]).region?.center.latitude ?? 0, 33.5836, accuracy: 0.0001, "無い日は今のまま（1つなら2km四方）")
     }
 
+    /// ピンも軌跡も無い日も、同じ大きさの地図を出す（啓輔さん「地図はデータがあってもなくても、表示はして欲しい」2026-11-29）。
+    /// テストのシミュレータは位置の許可が無い（.notDetermined）ので既定地（天神）約3km四方になる
+    func testCameraFallsBackToDefaultWhenEmpty() {
+        XCTAssertNil(ChizuDefault.currentCoordinate(), "位置の許可を新しく求めていない・許可が無ければ nil")
+        let camera = ChizuSection.camera([])
+        let region = try! XCTUnwrap(camera.region)
+        XCTAssertEqual(region.center.latitude, ChizuDefault.fukuokaTenjin.latitude, accuracy: 0.0001)
+        XCTAssertEqual(region.center.longitude, ChizuDefault.fukuokaTenjin.longitude, accuracy: 0.0001)
+        XCTAssertEqual(region.span.latitudeDelta, 3000 / 111_320, accuracy: 0.001, "既定地は約3km四方")
+    }
+
     func testDecodeTrackAsWebSendsIt() throws {
         let json = #"{"points":[{"id":"01JD0000000000000000000000","at":"2026-11-27T08:00:00+09:00","lat":33.5897,"lng":130.4207,"accuracy":120,"source":"slc","created_at":"x"},{"id":"01JD0000000000000000000001","at":"2026-11-27T09:00:00+09:00","lat":33.8868,"lng":130.8826,"accuracy":null,"source":"visit","created_at":"x"}]}"#
         struct Envelope: Decodable { let points: [TrackPoint] }

@@ -153,6 +153,10 @@ final class DayPageC2Shots: XCTestCase {
         sleep(4)
         shot("6-empty-day")
         XCTAssertTrue(any("label CONTAINS %@", "この日の記録はまだありません").waitForExistence(timeout: 30))
+        // ピンも軌跡も無い日も、同じ大きさの地図を出す（啓輔さん「地図はデータがあってもなくても、表示はして欲しい」2026-11-29）
+        XCTAssertTrue(byID("chizu").waitForExistence(timeout: 10), "無い日も地図を出す")
+        XCTAssertTrue(byID("chizuEmpty").exists, "地図の下に理由の一行は残す")
+        XCTAssertFalse(byID("googleMapsRoute").exists, "ピンが無ければルートは出さない")
 
         // 空のまま ＋ なら書く画面
         XCTAssertTrue(app.buttons["entryAdd"].waitForExistence(timeout: 10))
