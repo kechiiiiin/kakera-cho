@@ -1,8 +1,11 @@
 -- かけら帳の初期スキーマ（設計「かけら帳設計・詳細」§3 のまま）
 -- 適用: npm run db:local / npm run db:remote
--- ⚠️ これは「初期」の形。新しく立てる環境では、このあと migrations/0001〜0009 を番号順に流して最終形にする（0010 は本番で記号方式を数日動かしてから）。
+-- ⚠️ これは「初期」の形。新しく立てる環境では、このあと migrations/0001〜0012・0013・0014 を番号順に流して最終形にする
+--    （0010 は本番で記号方式を数日動かしてから。0013・0014 は最新の 1 日のページ・軌跡機能）。
 --    特に 0004 で kakera.katachi_id / sort_order は落ち、置き場所は katachi_kakera に移る。
 --    0005 で katachi_kakera.sort_order も落ち、かたちの中の並びは常に書いた順（written_at）になる。
+--    0013 で 1 日のページの気分・場所・タイムラインの非表示を追加。
+--    0014 で 移動の軌跡（track_point）を追加。
 
 -- かけら
 CREATE TABLE IF NOT EXISTS kakera (
@@ -50,3 +53,56 @@ CREATE TABLE IF NOT EXISTS device (
   last_used_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_device_token ON device(token_hash);
+
+-- 1 日のページ（かけら帳 1 日のページ設計・段階 1・2026-11-28）
+-- 1 日ごとの気分の記録
+
+CREATE TABLE IF NOT EXISTS day (
+  date        TEXT PRIMARY KEY,                                                    -- 'YYYY-MM-DD'（JST）
+  mood        TEXT CHECK (mood IS NULL OR mood IN ('嬉', '楽', '穏', '疲', '哀')),
+  updated_at  TEXT NOT NULL                                                        -- ISO8601(JST)
+);
+
+-- 訪問場所
+-- at の先頭 10 文字がその日（JST）になる（kakera.written_at と同じ）。
+-- 手入力の名前は端末でジオコーディングして座標ごと保存。取れなければ lat / lng は NULL（両方そろって NULL）
+
+CREATE TABLE IF NOT EXISTS place (
+  id          TEXT PRIMARY KEY,                                                    -- ULID（端末で採番）
+  at          TEXT NOT NULL,                                                       -- ISO8601（+09:00 付き）
+  name        TEXT NOT NULL,
+  lat         REAL CHECK (lat IS NULL OR (lat >= -90 AND lat <= 90)),
+  lng         REAL CHECK (lng IS NULL OR (lng >= -180 AND lng <= 180)),
+  source      TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'visit')),
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  CHECK ((lat IS NULL) = (lng IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_place_at ON place(at);
+
+-- 端末のカレンダーの予定・写真を一覧から外した印
+-- 本体は消さない。見せ方の制御のみ
+
+CREATE TABLE IF NOT EXISTS timeline_hidden (
+  kind        TEXT NOT NULL CHECK (kind IN ('event', 'photo')),
+  ref         TEXT NOT NULL,
+  date        TEXT NOT NULL,                                                       -- 'YYYY-MM-DD'（JST・その日の一覧から外した）
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (kind, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_timeline_hidden_date ON timeline_hidden(date);
+
+-- 移動の軌跡（かけら帳 1 日のページ設計「追加: 移動の軌跡」・2026-11-28）
+-- 大きく動いたときの点と訪問の点。at の先頭 10 文字がその日（JST）になる（place.at と同じ）。
+-- ⚠️ 控え（kakera-data）と書き出し（/api/export）には載せない（自宅の座標が大量に乗るため）
+
+CREATE TABLE IF NOT EXISTS track_point (
+  id          TEXT PRIMARY KEY,                                                    -- ULID（端末で採番）
+  at          TEXT NOT NULL,                                                       -- ISO8601（+09:00 付き）
+  lat         REAL NOT NULL CHECK (lat >= -90 AND lat <= 90),
+  lng         REAL NOT NULL CHECK (lng >= -180 AND lng <= 180),
+  accuracy    REAL CHECK (accuracy IS NULL OR accuracy >= 0),
+  source      TEXT NOT NULL CHECK (source IN ('slc', 'visit')),
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_track_point_at ON track_point(at);

@@ -7,6 +7,9 @@
 | かけら | 書いた瞬間の一言。日付に属さない。書いた日時だけを持つ（書くときに指定・後から修正できる） |
 | かたち | かけらを選んで日付と題を決めて束ねたもの。**非公開** |
 | 日記 | かたちから選んで世に出したもの。astro-blog の `.md` |
+| 1 日のページ | 一日の気分・訪問した場所・移動の軌跡（iOS アプリのカレンダー画面）。公開しない |
+| 場所 | 訪問場所。名前と座標（ジオコーディング）。端末が記録 |
+| 軌跡 | 移動の軌跡。位置と精度。端末が記録 |
 
 設計は vault の [[かけら帳設計]] / [[かけら帳設計・詳細]]（`hestia/projects/blog-cms-design/`）。
 **ここに書いていないことは決まっていない。**
@@ -15,7 +18,7 @@
 - 認証: Cloudflare Access。JWT の検証は関所（`sekisho`・認証 Worker）に Service Binding `SEKISHO` の RPC で聞く（2026-11-05〜・`src/lib/auth/sekisho.ts`）。
   かけら帳が持つのは `CF_ACCESS_AUD` だけ。許可メールは関所の secret `ALLOWED_EMAILS`。関所が答えない・null・3 秒超は 401（fail-closed）。
   iOS アプリ（`ios/`）は Access のサービストークンで来る。関所を `allowServiceTokens: true` で呼び、Client ID が secret `ACCESS_SERVICE_CLIENT_IDS`（カンマ区切り・小文字で照合・未設定なら1本も通さない）に入っていれば通す。リスト外は 403
-- 原本の真実: **D1**（`kakera` / `katachi` / `katachi_kakera`（置き場所） / `nikki` / `nikki_kakera`（書き出しの記録） / `device`）
+- 原本の真実: **D1**（`kakera` / `katachi` / `katachi_kakera`（置き場所） / `nikki` / `nikki_kakera`（書き出しの記録） / `device` / `day` / `place` / `track_point`（1 日のページ・軌跡））
 - 原本の控え: **`kakera-data`（private）** に Markdown（保存の都度・`waitUntil` で裏に回す）
 - 公開先: **`astro-blog`** の `src/content/diary/YYYY-MM-DD.md` へ octokit で直接 commit
 - 写真: 非公開バケット **`kakera-photos`**。日記に出すときだけ公開バケット `images` へコピー
@@ -56,7 +59,7 @@
 ```sh
 npm install
 npm run db:local      # ローカル D1 に初期スキーマを流す（初回だけ）
-# 続けて migrations/0001〜0009・0011・0012 を番号順に当てる（package.json の db:migrate:*:local。0010 は本番で数日動かしてから）
+# 続けて migrations/0001〜0009・0011〜0014 を番号順に当てる（package.json の db:migrate:*:local。0010 は本番で数日動かしてから）
 cp .dev.vars.example .dev.vars   # 値は空のままでよい（DEV_BYPASS_AUTH=1 だけ効く）
 npm run dev
 ```
@@ -80,6 +83,7 @@ npm run build         # 本番ビルド
 # 本番 D1: 初期スキーマと 0001〜0008 は適用済み。0009（name_doc・name_ref）はデプロイより先に当てる。0010 は数日動かしてから
 # 0011（photo_face・photo_face_scan＝顔モザイク）もデプロイより先に当てる（無いと写真のある日記を書き出せない）
 # 0012（katachi_kakera.show_time・かけらごとの時刻）はデプロイより先に当てる（かたちを開く問い合わせがこの列を読む）
+# 0013（day・place・timeline_hidden＝1 日のページ）・0014（track_point＝移動の軌跡）もデプロイより先に当てる（iOS アプリが必要とする）
 ```
 
 ---
