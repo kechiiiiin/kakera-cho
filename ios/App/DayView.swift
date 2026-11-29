@@ -34,8 +34,6 @@ struct DayView: View {
     @State private var pendingDelete: Kakera?
     @State private var photos = PhotoMaterials()
     @State private var calendar = CalendarMaterials()
-    /// 位置の無い予定の、場所の文字から引いた座標（メモリの控えから）
-    @State private var yoteiGeo: [String: GeoPoint] = [:]
     /// 一覧から外した予定の回（D1 の timeline_hidden・kind=event）
     @State private var hiddenEvents: Set<String> = []
     @State private var places = PlaceMaterials()
@@ -112,8 +110,6 @@ struct DayView: View {
     private var dayPageWithLoading: some View {
         dayPageChrome
             .task(id: "\(day)#\(configVersion)") { await reload() }
-            // 位置の無い予定は場所の文字から座標を引く（控えにあるものは引き直さない）
-            .task(id: "\(day)#\(calendar.events.count)#\(loadedDay ?? "")") { await geocodeYotei() }
             .onReceive(NotificationCenter.default.publisher(for: .kakeraPlacesChanged)) { _ in
                 Task { await reloadBasho() }
             }
@@ -277,17 +273,9 @@ struct DayView: View {
     // MARK: きょうの一覧（かけら＋場所を時刻順）
 
     /// 地図のピン（一覧の上から番号）と、行 id → 番号
-    private var pins: [ChizuPin] { Chizu.pins(timeline, geocoded: yoteiGeo) }
+    private var pins: [ChizuPin] { Chizu.pins(timeline) }
     /// 一覧には出さない住所の形の自動記録を、地図にだけ小さな点で残す
     private var dots: [ChizuDot] { Chizu.dots(basho) }
-
-    private func geocodeYotei() async {
-        let names = calendar.events.filter { $0.location == nil }.compactMap(\.locationName)
-        guard !names.isEmpty else { return }
-        yoteiGeo = YoteiGeocodeCache.known(names)
-        let found = await YoteiGeocodeCache.lookup(names)
-        yoteiGeo = found
-    }
 
     /// 軌跡の点を送り終えたら、軌跡だけ読み直す
     private func reloadKiseki() async {

@@ -48,13 +48,9 @@ final class CalendarMaterials {
     }
 
     private static func yotei(_ e: EKEvent) -> Yotei {
-        let geo = e.structuredLocation?.geoLocation
-        let validGeo = geo.flatMap { CLLocationCoordinate2DIsValid($0.coordinate) && !($0.coordinate.latitude == 0 && $0.coordinate.longitude == 0) ? $0 : nil }
-        let place = e.location?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Yotei(ref: Yotei.ref(eventIdentifier: e.eventIdentifier ?? e.calendarItemIdentifier, start: e.startDate),
-                     title: (e.title?.isEmpty == false ? e.title! : "（無題の予定）"),
-                     start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,
-                     locationName: place?.isEmpty == false ? place : nil, location: validGeo)
+        Yotei(ref: Yotei.ref(eventIdentifier: e.eventIdentifier ?? e.calendarItemIdentifier, start: e.startDate),
+              title: (e.title?.isEmpty == false ? e.title! : "（無題の予定）"),
+              start: e.startDate, end: e.endDate, isAllDay: e.isAllDay)
     }
 
     #if DEBUG

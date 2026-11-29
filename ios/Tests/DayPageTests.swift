@@ -39,7 +39,7 @@ final class DayPageTests: XCTestCase {
 
     private func yotei(_ title: String, _ start: String, _ end: String, allDay: Bool = false) -> Yotei {
         Yotei(ref: Yotei.ref(eventIdentifier: "EV-\(title)", start: date(start)), title: title, start: date(start), end: date(end),
-              isAllDay: allDay, locationName: nil, location: nil)
+              isAllDay: allDay)
     }
 
     func testYoteiRefSeparatesOccurrences() {
@@ -116,22 +116,19 @@ final class DayPageTests: XCTestCase {
         Basho(id: id, at: at, name: "場所 \(id)", lat: lat, lng: lng, source: "manual", createdAt: at, updatedAt: at)
     }
 
-    func testPinsNumberRowsWithCoordinatesInListOrder() {
-        let withGeo = Yotei(ref: "EV-a|x", title: "会議", start: date("2026-11-27T10:00:00+09:00"), end: date("2026-11-27T11:00:00+09:00"),
-                            isAllDay: false, locationName: "どこか", location: nil)
-        let noGeo = Yotei(ref: "EV-b|x", title: "電話", start: date("2026-11-27T09:00:00+09:00"), end: date("2026-11-27T09:10:00+09:00"),
-                          isAllDay: false, locationName: "わからない所", location: nil)
+    func testPinsNumberRowsWithCoordinatesInListOrderAndSkipYotei() {
+        let yoteiItem = Yotei(ref: "EV-a|x", title: "会議", start: date("2026-11-27T10:00:00+09:00"), end: date("2026-11-27T11:00:00+09:00"),
+                               isAllDay: false)
         let items = DayPage.merge(
             kakera: [kakera("K", "2026-11-27T08:00:00+09:00")],
             basho: [bashoAt("B1", "2026-11-27T07:00:00+09:00", 35.0, 139.0), bashoAt("B2", "2026-11-27T12:00:00+09:00", nil, nil),
                     bashoAt("B3", "2026-11-27T15:00:00+09:00", 35.5, 139.5)],
-            yotei: DayPage.yotei([withGeo, noGeo], on: "2026-11-27", hidden: [])
+            yotei: DayPage.yotei([yoteiItem], on: "2026-11-27", hidden: [])
         )
-        let pins = Chizu.pins(items, geocoded: ["どこか": GeoPoint(lat: 35.2, lng: 139.2)])
-        // かけら・座標の無い場所・引けなかった予定は飛ばし、残りに上から 1, 2, 3
-        XCTAssertEqual(pins.map(\.itemID), ["basho-B1", "yotei-EV-a|x", "basho-B3"])
-        XCTAssertEqual(pins.map(\.number), [1, 2, 3])
-        XCTAssertEqual(pins[1].lat, 35.2)
+        let pins = Chizu.pins(items)
+        // かけら・座標の無い場所・予定（2026-11-30 から番号・ピンを持たない）は飛ばし、残りに上から 1, 2
+        XCTAssertEqual(pins.map(\.itemID), ["basho-B1", "basho-B3"])
+        XCTAssertEqual(pins.map(\.number), [1, 2])
     }
 
     private func pin(_ n: Int) -> ChizuPin { ChizuPin(number: n, itemID: "p\(n)", lat: 35 + Double(n) / 100, lng: 139 + Double(n) / 100, title: "") }

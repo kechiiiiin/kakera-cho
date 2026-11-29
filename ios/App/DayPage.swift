@@ -75,14 +75,12 @@ struct DayItemRow: View {
         case .yotei(let y):
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .center, spacing: 6) {
-                    numberMark
                     Fuda(text: "予定")
                     Text(y.yotei.title).font(Theme.gothic(15)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                let sub = [y.yotei.untilLabel(on: day), y.yotei.locationName].compactMap { $0 }
-                if !sub.isEmpty {
-                    Text(sub.joined(separator: "・")).font(Theme.gothic(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                if let until = y.yotei.untilLabel(on: day) {
+                    Text(until).font(Theme.gothic(11)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
             }
             .accessibilityElement(children: .combine)

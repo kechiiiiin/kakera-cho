@@ -1,4 +1,3 @@
-import CoreLocation
 import EventKit
 import Foundation
 
@@ -13,10 +12,6 @@ struct Yotei: Hashable {
     let start: Date
     let end: Date
     let isAllDay: Bool
-    /// 場所の文字（無ければ nil）
-    let locationName: String?
-    /// 予定の位置（structuredLocation.geoLocation・段階4の地図で使う）
-    let location: CLLocation?
 
     static func ref(eventIdentifier: String, start: Date) -> String { "\(eventIdentifier)|\(JST.writtenAt(start))" }
 

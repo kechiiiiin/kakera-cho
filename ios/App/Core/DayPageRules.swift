@@ -1,6 +1,5 @@
 import CoreLocation
 import Foundation
-import MapKit
 import Photos
 
 // DayPage.swift から、画面に依らない決まり・データの形を分けたもの（中身は元のまま）。
@@ -282,41 +281,5 @@ extension DayPage {
             blocks[blocks.count - 1].rows.append(row)
         }
         return blocks
-    }
-}
-
-/// 場所の名前から座標を引く（端末の中で・Apple の地図）。取れなければ nil（名前だけ残す）。
-/// iOS 26 で CLGeocoder の住所の引きは非推奨になったので MKGeocodingRequest。施設名（公園・駅など）は住所として
-/// 引けないことがあるので、取れなければ地図の検索（MKLocalSearch）でもう一度引く。どちらも MapKit（新しいライブラリは入れない）
-enum BashoGeocoder {
-    static func coordinate(for name: String) async -> (lat: Double, lng: Double)? {
-        await withTaskGroup(of: (lat: Double, lng: Double)?.self) { group in
-            group.addTask { await lookup(name) }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(10)) // 通信が詰まっても追加を待たせすぎない
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
-    }
-
-    private static func lookup(_ name: String) async -> (lat: Double, lng: Double)? {
-        if let request = MKGeocodingRequest(addressString: name) {
-            request.preferredLocale = Locale(identifier: "ja_JP")
-            if let item = try? await request.mapItems.first, let c = valid(item.location.coordinate) { return c }
-        }
-        let search = MKLocalSearch.Request()
-        search.naturalLanguageQuery = name
-        search.resultTypes = [.pointOfInterest, .address]
-        if let r = try? await MKLocalSearch(request: search).start(), let item = r.mapItems.first,
-           let c = valid(item.location.coordinate) { return c }
-        return nil
-    }
-
-    private static func valid(_ c: CLLocationCoordinate2D) -> (lat: Double, lng: Double)? {
-        guard CLLocationCoordinate2DIsValid(c), !(c.latitude == 0 && c.longitude == 0) else { return nil }
-        return (c.latitude, c.longitude)
     }
 }
