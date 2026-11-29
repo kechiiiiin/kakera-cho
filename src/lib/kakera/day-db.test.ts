@@ -1,5 +1,5 @@
 // 1日のページの D1（migrations/0013）: その日の JST の範囲・気分の付け外し・場所の読み書き・外した印。
-// D1 はローカルの miniflare（一時フォルダ）。schema.sql → 0001〜0013 を番号順に当てる（本番と同じ形）。
+// D1 はローカルの miniflare（一時フォルダ）。schema.sql → 0001〜0015 を番号順に当てる（本番と同じ形）。
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,9 @@ import {
   deletePlace,
   getDay,
   insertPlace,
+  linkMaterial,
   listHiddenOn,
+  listMaterialLinksOn,
   listPlacesOn,
   putDayMood,
   removeHidden,
@@ -37,6 +39,9 @@ const MIGRATIONS = [
   '0012_show_time',
   '0013_day_place',
   '0013_day_place', // 再適用しても壊れない（IF NOT EXISTS）
+  '0014_track',
+  '0015_material_link',
+  '0015_material_link', // 再適用しても壊れない（IF NOT EXISTS）
 ];
 
 let dir = '';
@@ -136,5 +141,41 @@ describe('一覧から外した印', () => {
     expect(await removeHidden(db, { kind: 'photo', ref: 'AAA/L0/001' })).toEqual({ removed: true });
     expect(await removeHidden(db, { kind: 'photo', ref: 'AAA/L0/001' })).toEqual({ removed: false });
     expect((await listHiddenOn(db, '2026-11-27')).map((h) => h.ref)).toEqual(['ev-1']);
+  });
+});
+
+describe('港の材料を外した印（0015 の material_hidden）', () => {
+  it('kind=material は予定・写真と同じ口で外せて、日ごとに引ける・戻す', async () => {
+    await addHidden(db, { kind: 'material', ref: 'tayori|item:9', date: '2026-11-29' });
+    await addHidden(db, { kind: 'material', ref: 'tayori|item:9', date: '2026-11-29' });
+    await addHidden(db, { kind: 'event', ref: 'ev-9', date: '2026-11-29' });
+    expect((await listHiddenOn(db, '2026-11-29')).map((h) => `${h.kind}:${h.ref}`).sort()).toEqual([
+      'event:ev-9',
+      'material:tayori|item:9',
+    ]);
+    expect(await removeHidden(db, { kind: 'material', ref: 'tayori|item:9' })).toEqual({ removed: true });
+    expect(await removeHidden(db, { kind: 'material', ref: 'tayori|item:9' })).toEqual({ removed: false });
+    expect((await listHiddenOn(db, '2026-11-29')).map((h) => h.ref)).toEqual(['ev-9']);
+  });
+});
+
+describe('材料に付けたコメント（0015 の kakera_material）', () => {
+  it('紐づけたかけらがその日に引ける・付け替えは上書き・消したかけらは出ない・無いかけらは 404', async () => {
+    const a = await insertKakera(db, { id: ulid(), body: '面白かった', written_at: '2026-11-25T08:20:00+09:00' });
+    const b = await insertKakera(db, { id: ulid(), body: '晴れて気持ちいい', written_at: '2026-11-25T14:05:00+09:00' });
+    await insertKakera(db, { id: ulid(), body: 'ふつうのかけら', written_at: '2026-11-25T15:00:00+09:00' });
+    await linkMaterial(db, { kakera_id: a.id, material_ref: 'tayori|item:1' });
+    await linkMaterial(db, { kakera_id: b.id, material_ref: 'health|day:2026-11-25' });
+    await linkMaterial(db, { kakera_id: b.id, material_ref: 'weather|day:2026-11-25' });
+    expect(await listMaterialLinksOn(db, '2026-11-25')).toEqual([
+      { kakera_id: a.id, material_ref: 'tayori|item:1' },
+      { kakera_id: b.id, material_ref: 'weather|day:2026-11-25' },
+    ]);
+    expect(await listMaterialLinksOn(db, '2026-11-24')).toEqual([]);
+    await db.prepare('DELETE FROM kakera WHERE id = ?').bind(a.id).run();
+    expect((await listMaterialLinksOn(db, '2026-11-25')).map((l) => l.kakera_id)).toEqual([b.id]);
+    await expect(linkMaterial(db, { kakera_id: ulid(), material_ref: 'tayori|item:1' })).rejects.toMatchObject({ status: 404 });
+    // かけら本体は今までどおり（紐づけても listKakeraOn の形は変わらない）
+    expect((await listKakeraOn(db, '2026-11-25')).map((k) => k.body)).toEqual(['晴れて気持ちいい', 'ふつうのかけら']);
   });
 });

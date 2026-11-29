@@ -8,6 +8,7 @@ import {
   parseDayPut,
   parseHiddenCreate,
   parseHiddenKey,
+  parseMaterialLink,
   parsePlaceCreate,
   parsePlacePatch,
 } from './day-input';
@@ -103,7 +104,8 @@ describe('場所を直す', () => {
 });
 
 describe('一覧から外す印', () => {
-  it('kind は event・photo だけ。ref は空にしない', () => {
+  it('kind は event・photo・material だけ。ref は空にしない', () => {
+    expect(parseHiddenKey({ kind: 'material', ref: 'tayori|item:1' })).toEqual({ kind: 'material', ref: 'tayori|item:1' });
     expect(parseHiddenCreate({ kind: 'photo', ref: 'ABC/L0/001', date: '2026-11-28' })).toEqual({
       kind: 'photo',
       ref: 'ABC/L0/001',
@@ -114,5 +116,19 @@ describe('一覧から外す印', () => {
     status400(() => parseHiddenCreate({ kind: 'event', ref: '', date: '2026-11-28' }));
     status400(() => parseHiddenCreate({ kind: 'event', ref: 'x', date: '2026-11-32' }));
     status400(() => parseHiddenKey({ kind: 'event', ref: null }));
+  });
+});
+
+describe('材料に付けたコメントの紐づけ', () => {
+  it('kakera_id は ULID・material_ref は「出どころ|id」', () => {
+    expect(parseMaterialLink({ kakera_id: ID, material_ref: 'weather|day:2026-11-27' })).toEqual({
+      kakera_id: ID,
+      material_ref: 'weather|day:2026-11-27',
+    });
+    status400(() => parseMaterialLink({ kakera_id: 'x', material_ref: 'tayori|item:1' }));
+    status400(() => parseMaterialLink({ kakera_id: ID, material_ref: 'tayori' }));
+    status400(() => parseMaterialLink({ kakera_id: ID, material_ref: '|item:1' }));
+    status400(() => parseMaterialLink({ kakera_id: ID, material_ref: 'tayori|' }));
+    status400(() => parseMaterialLink({ kakera_id: ID }));
   });
 });

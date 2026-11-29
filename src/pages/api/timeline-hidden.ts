@@ -6,7 +6,7 @@ import { addHidden, listHiddenOn, removeHidden } from '../../lib/kakera/day-db';
 
 export const prerender = false;
 
-// 端末のカレンダーの予定・写真を、その日の一覧から外した印（かけら帳1日のページ設計）。本体（カレンダー・写真）は消さない。
+// 端末のカレンダーの予定・写真・港の材料（kind=material・0015）を、その日の一覧から外した印（かけら帳1日のページ設計）。本体（カレンダー・写真）は消さない。
 // 段階1では口だけ用意する（画面が使うのは段階2・3）。控えには載せない（見せ方なので）。
 
 /** GET /api/timeline-hidden?date=YYYY-MM-DD → {hidden: [{kind, ref, date, created_at}]} */
@@ -17,7 +17,7 @@ export const GET: APIRoute = ({ locals, url }) =>
     return json({ hidden: await listHiddenOn(env.DB, date) });
   });
 
-/** POST /api/timeline-hidden — {kind: event|photo, ref, date} → 201 {hidden}。同じものをもう一度送っても1行 */
+/** POST /api/timeline-hidden — {kind: event|photo|material, ref, date} → 201 {hidden}。同じものをもう一度送っても1行 */
 export const POST: APIRoute = ({ locals, request }) =>
   handle(async () => {
     const { env } = ctxOf(locals);
@@ -25,7 +25,7 @@ export const POST: APIRoute = ({ locals, request }) =>
     return json({ hidden }, 201);
   });
 
-/** DELETE /api/timeline-hidden?kind=event|photo&ref=... → {ok: true, removed}（写真の ref は / を含むので問い合わせで受ける） */
+/** DELETE /api/timeline-hidden?kind=event|photo|material&ref=... → {ok: true, removed}（写真の ref は / を含むので問い合わせで受ける） */
 export const DELETE: APIRoute = ({ locals, url }) =>
   handle(async () => {
     const { env } = ctxOf(locals);

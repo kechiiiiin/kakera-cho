@@ -13,7 +13,8 @@ export type Mood = (typeof MOODS)[number];
 export const PLACE_SOURCES = ['manual', 'visit'] as const;
 export type PlaceSource = (typeof PLACE_SOURCES)[number];
 
-export const HIDDEN_KINDS = ['event', 'photo'] as const;
+/** material は港の材料（0015 の material_hidden に置く。event・photo は 0013 の timeline_hidden） */
+export const HIDDEN_KINDS = ['event', 'photo', 'material'] as const;
 export type HiddenKind = (typeof HIDDEN_KINDS)[number];
 
 export const PLACE_NAME_MAX = 200;
@@ -132,7 +133,7 @@ const hiddenKey = {
   ref: z.string().min(1, 'ref が空です').max(HIDDEN_REF_MAX, `ref は${HIDDEN_REF_MAX}文字までです`),
 };
 
-/** POST /api/timeline-hidden — {kind: event|photo, ref, date} */
+/** POST /api/timeline-hidden — {kind: event|photo|material, ref, date} */
 export function parseHiddenCreate(input: unknown): HiddenKey & { date: string } {
   return parseOr400(z.object({ ...hiddenKey, date: dateKey }), input);
 }
@@ -140,4 +141,26 @@ export function parseHiddenCreate(input: unknown): HiddenKey & { date: string } 
 /** DELETE /api/timeline-hidden?kind=&ref= （写真の ref は / を含むので、パスではなく問い合わせで受ける） */
 export function parseHiddenKey(input: unknown): HiddenKey {
   return parseOr400(z.object(hiddenKey), input);
+}
+
+/* ---------------- 材料に付けたコメント（0015 の kakera_material） ---------------- */
+
+/** 材料の鍵「出どころ|出どころの中の id」（例 tayori|item:123）。港の行 id は入れ替えで変わるので使わない */
+export const MATERIAL_REF_MAX = 512;
+const materialRef = z
+  .string()
+  .max(MATERIAL_REF_MAX, `material_ref は${MATERIAL_REF_MAX}文字までです`)
+  .regex(/^[a-z][a-z0-9-]*\|.+$/, 'material_ref は「出どころ|id」で送ってください');
+
+export interface MaterialLinkCreate {
+  kakera_id: string;
+  material_ref: string;
+}
+
+/** POST /api/material-link — {kakera_id, material_ref} */
+export function parseMaterialLink(input: unknown): MaterialLinkCreate {
+  return parseOr400(
+    z.object({ kakera_id: z.string().refine(isUlid, 'kakera_id は ULID で送ってください'), material_ref: materialRef }),
+    input
+  );
 }
