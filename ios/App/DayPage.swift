@@ -52,12 +52,7 @@ struct DayItemRow: View {
     private var content: some View {
         switch item {
         case .kakera(let k):
-            VStack(alignment: .leading, spacing: 3) {
-                RichTextView(k.body, cards: cards)
-                if k.katachiId != nil {
-                    Text("かたち").font(Theme.mono(9.5)).foregroundStyle(Theme.muted.opacity(0.8))
-                }
-            }
+            kakeraBody(k)
         case .basho(let b):
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .center, spacing: 6) {
@@ -85,8 +80,44 @@ struct DayItemRow: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("yotei-\(y.yotei.title)")
+        case .material(let m):
+            // 港の材料: 札（記事・読書・筋トレ・天気・からだ）と題、下に小さな字（記事はフィード名と便りのコメント・筋トレは種目）
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 6) {
+                    Fuda(text: m.fuda)
+                    Text(MinatoMaterials.displayTitle(m.material)).font(Theme.gothic(15)).foregroundStyle(Theme.ink)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let sub = MinatoMaterials.sub(m.material) {
+                    Text(sub).font(Theme.gothic(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                if m.material.source == "tayori", let c = m.material.detail["comment"]?.string {
+                    Text(c).font(Theme.gothic(11.5)).foregroundStyle(Theme.muted).lineLimit(3).lineSpacing(2)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("この材料にコメントを書く")
+            .accessibilityIdentifier("material-\(m.ref)")
+        case .comment(let c):
+            // 材料に紐づいたかけら: ふつうのかけらと同じ見た目で、左に細い縦の罫を引いて材料の下に寄せる
+            HStack(alignment: .top, spacing: 10) {
+                Capsule().fill(Theme.line).frame(width: 2)
+                kakeraBody(c.kakera)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("comment-\(c.kakera.id)")
         case .photo:
             EmptyView() // 写真は PhotoGroupView（まとまりにして横に並べる）
+        }
+    }
+
+    private func kakeraBody(_ k: Kakera) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            RichTextView(k.body, cards: cards)
+            if k.katachiId != nil {
+                Text("かたち").font(Theme.mono(9.5)).foregroundStyle(Theme.muted.opacity(0.8))
+            }
         }
     }
 }

@@ -4,7 +4,7 @@ import SwiftUI
 
 /// 日ごとの画面（1日1ページの手帳・かけら帳1日のページ設計）: 日付を左右で移る（既定は今日）。
 /// 見た目は 2026-11-28 の刷新「C 丸 時間の帳」（設計書の「見た目の刷新」）。並びは
-/// 上の帯（かけら帳・‹ 日付 ›・☰）→ 見出し「きょう n件」→ 時ごとの段の一覧 → きょうの地図 → 思い出す材料（写真・行った場所・港の材料）、
+/// 上の帯（かけら帳・‹ 日付 ›・☰）→ 見出し「きょう n件」→ 時ごとの段の一覧（港の材料も混ぜる）→ きょうの地図、
 /// 下の帯（丸い入力欄・朱の ＋・「…」）はいつも出てキーボードの上に上がる。帯はかけら専用、場所と写真は「…」から（2026-11-29）。
 /// API は Web と同じ（/api/kakera・/api/day/:date・/api/place）
 struct DayView: View {
@@ -36,9 +36,11 @@ struct DayView: View {
     @State private var calendar = CalendarMaterials()
     /// 一覧から外した予定の回（D1 の timeline_hidden・kind=event）
     @State private var hiddenEvents: Set<String> = []
-    @State private var places = PlaceMaterials()
     @State private var minato = MinatoMaterials()
-    @State private var used = UsedMarks.shared
+    /// 一覧から外した港の材料（D1 の material_hidden・/api/timeline-hidden の kind=material）
+    @State private var hiddenMaterials: Set<String> = []
+    /// 材料に付けたコメント（かけらの id → 材料の鍵「出どころ|id」・D1 の kakera_material）。読めなければ空（ふつうのかけらとして出る）
+    @State private var materialLinks: [String: String] = [:]
     @State private var draft: Draft?
     @State private var busy: String?
     @State private var alert: String?
@@ -66,20 +68,13 @@ struct DayView: View {
                     ChizuSection(pins: pins, dots: dots, track: kiseki, steps: minato.daySummary)
                         .id("map")
                 }
-                MaterialsHeader(minato: minato, canCollect: API.shared.isConfigured(.minato)) {
-                    Task { await minato.collectNow() }
-                }
-                .id("materials")
-                PhotosNote(photos: photos, used: used, busy: busy != nil) { makeFromPhotos($0) }
-                PlacesNote(places: places, used: used) { makeFromPlace($0) }
-                minatoSection
             }
             .padding(.horizontal, 20)
             .padding(.top, 4)
             .padding(.bottom, 24)
         }
         #if DEBUG
-        // 検査（make shot）: 起動引数 -kakeraScrollTo map|materials で、読み終えたあとその節まで送る
+        // 検査（make shot）: 起動引数 -kakeraScrollTo map で、読み終えたあとその節まで送る
         .task { await debugScroll(proxy) }
         #endif
         }
@@ -88,7 +83,8 @@ struct DayView: View {
     private var dayPageChrome: some View {
         dayScroll
             .background(Theme.paper.ignoresSafeArea())
-            .refreshable { await reload() }
+            // 引っ張って更新: 読み直しと一緒に、港の「今すぐ集める」も呼ぶ（地図の下の「思い出す材料」の節は 2026-11-30 になくした）
+            .refreshable { await refresh() }
             .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
                 guard abs(v.translation.width) > 90, abs(v.translation.width) > abs(v.translation.height) * 2 else { return }
                 move(v.translation.width > 0 ? -1 : 1)
@@ -122,10 +118,9 @@ struct DayView: View {
                     Task { await VisitRecorder.shared.flush() } // 溜まっている訪問と軌跡の点を送る
                     calendar.load(day)
                     photos.load(day)
-                    places.load(day: day, assets: photos.assets)
                 }
             }
-            .onChange(of: photos.status) { _, _ in places.load(day: day, assets: photos.assets); addedAssets = Self.fetchAdded(day) }
+            .onChange(of: photos.status) { _, _ in addedAssets = Self.fetchAdded(day) }
     }
 
     private var dayPageWithSheets: some View {
@@ -290,7 +285,14 @@ struct DayView: View {
     }
 
     private var timeline: [TimelineItem] {
-        DayPage.merge(kakera: kakera, basho: basho, photos: timelinePhotos, yotei: timelineYotei)
+        DayPage.merge(kakera: kakera, basho: basho, photos: timelinePhotos, yotei: timelineYotei,
+                      materials: timelineMaterials, links: materialLinks)
+    }
+
+    /// 一覧に混ぜる港の材料（記事・筋トレは時刻の位置、天気・からだ・本は終日。Mac の作業は出さない。外した印を読み終えるまで出さない）
+    private var timelineMaterials: [TimelineMaterial] {
+        guard loadedDay == day, minato.loaded else { return [] }
+        return MaterialTimeline.items(minato.groups, on: day, hidden: hiddenMaterials)
     }
 
     /// 一覧の予定（外した回を除く。外した印を読み終えるまで出さない）
@@ -344,6 +346,7 @@ struct DayView: View {
         if let dayError {
             Text(dayError).font(Theme.gothic(12)).foregroundStyle(Theme.accent).padding(.vertical, 4)
         }
+        if configured { minatoNotes }
         if configured {
             CalendarAccessNote(status: calendar.status) { Task { await calendar.requestAccess(); seedEventsIfAsked() } }
             PhotoAccessNote(status: photos.status) { Task { await photos.requestAccess() } }
@@ -383,6 +386,15 @@ struct DayView: View {
             DayItemRow(item: item, day: day, cards: cards, number: number) { removeBasho(b) }
         case .yotei(let y):
             DayItemRow(item: item, day: day, cards: cards, number: number) { hideYotei(y) }
+        case .material(let m):
+            // 材料の行を押すと、その材料に紐づいたかけら（コメント）を書く
+            DayItemRow(item: item, day: day, cards: cards, number: number) { hideMaterial(m) }
+                .onTapGesture { makeComment(m) }
+                .accessibilityAddTraits(.isButton)
+        case .comment(let c):
+            DayItemRow(item: item, day: day, cards: cards, number: number) { pendingDelete = c.kakera }
+                .onTapGesture { draft = .edit(c.kakera) }
+                .accessibilityAddTraits(.isButton)
         case .photo(let p):
             DayItemRow(item: item, day: day, cards: cards, number: number) { hidePhoto(p) } // 使わない（写真は段の並びで出す）
         }
@@ -419,6 +431,20 @@ struct DayView: View {
             } catch {
                 if target == day { hiddenEvents.remove(y.ref) }
                 alert = "予定を外せませんでした: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// 材料の ×: その日の一覧から外す（港の材料は消さない・紐づいたコメントはふつうのかけらとして自分の時刻に出る）
+    private func hideMaterial(_ m: TimelineMaterial) {
+        let target = day
+        hiddenMaterials.insert(m.ref)
+        Task {
+            do {
+                try await API.shared.hide(kind: "material", ref: m.ref, on: target)
+            } catch {
+                if target == day { hiddenMaterials.remove(m.ref) }
+                alert = "材料を外せませんでした: \(error.localizedDescription)"
             }
         }
     }
@@ -485,20 +511,26 @@ struct DayView: View {
                   onWrite: { draft = .new(at: effectiveEntryAt) })
     }
 
-    // MARK: 港の材料
+    // MARK: 港の材料（一覧に混ぜる。ここは「今すぐ集める」の結果と港の失敗の小さな字だけ）
 
     @ViewBuilder
-    private var minatoSection: some View {
-        if !API.shared.isConfigured(.minato) {
-            Text("港につなぐ設定がありません").font(Theme.gothic(13)).foregroundStyle(Theme.muted)
-        } else if let e = minato.error {
-            Text(e).font(Theme.gothic(13)).foregroundStyle(Theme.accent).padding(.vertical, 4)
-        } else if minato.loaded && minato.sortedGroups.isEmpty {
-            Text("港にこの日の材料はまだありません").font(Theme.gothic(13)).foregroundStyle(Theme.muted)
-                .padding(.vertical, 4)
-        }
-        ForEach(minato.sortedGroups, id: \.source) { g in
-            MaterialGroupNote(group: g, used: used) { makeFromMaterial($0) }
+    private var minatoNotes: some View {
+        if API.shared.isConfigured(.minato) {
+            if let e = minato.error {
+                Text("港を読めませんでした（\(e)）").font(Theme.gothic(11)).foregroundStyle(Theme.accent).padding(.vertical, 2)
+            }
+            if minato.collecting {
+                HStack(spacing: 4) { ProgressView().controlSize(.mini); Text("港から集めています") }
+                    .font(Theme.gothic(11)).foregroundStyle(Theme.muted).padding(.vertical, 2)
+            }
+            ForEach(minato.collectNotes, id: \.self) { n in
+                Text(n).font(Theme.gothic(11)).foregroundStyle(Theme.muted).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(minato.errors, id: \.source) { st in
+                Text("\(st.label): 前の集めで失敗" + (st.reason.map { "（\($0)）" } ?? ""))
+                    .font(Theme.gothic(11)).foregroundStyle(Theme.accent)
+                    .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -507,19 +539,21 @@ struct DayView: View {
     private func reload() async {
         let target = day
         photos.load(target)
-        places.load(day: target, assets: photos.assets)
         async let k: Result<(kakera: [Kakera], cards: LinkCards), Error> = capture { try await API.shared.kakera(on: target) }
         async let b: Result<[Basho], Error> = capture { try await API.shared.basho(on: target) }
         calendar.load(target)
         async let h: Result<[String: Set<String>], Error> = capture { try await API.shared.hidden(on: target) }
         async let m: Void = minato.load(target)
         async let t: [TrackPoint]? = try? API.shared.track(on: target)
-        let (kr, br, hr, _, tr) = await (k, b, h, m, t)
+        async let l: [String: String]? = try? API.shared.materialLinks(on: target)
+        let (kr, br, hr, _, tr, lr) = await (k, b, h, m, t, l)
         guard target == day else { return } // 読み込み中に日付が変わった
         kiseki = tr ?? []
         let hiddenAll = (try? hr.get()) ?? [:]
         hiddenPhotos = hiddenAll["photo"] ?? []
         hiddenEvents = hiddenAll["event"] ?? []
+        hiddenMaterials = hiddenAll["material"] ?? []
+        materialLinks = lr ?? [:]
         addedAssets = Self.fetchAdded(target)
         switch kr {
         case .success(let r): kakera = r.kakera; cards = r.cards; kakeraError = nil
@@ -543,50 +577,32 @@ struct DayView: View {
         }
     }
 
+    /// 引っ張って更新: 港の「今すぐ集める」（その日の分）と読み直しを一緒に
+    private func refresh() async {
+        if API.shared.isConfigured(.minato) {
+            async let c: Void = minato.collectNow()
+            await reload()
+            await c
+        } else {
+            await reload()
+        }
+    }
+
     private func capture<T>(_ f: () async throws -> T) async -> Result<T, Error> {
         do { return .success(try await f()) } catch { return .failure(error) }
     }
 
-    // MARK: 材料 → かけら
+    // MARK: 材料 → コメント（材料に紐づいたかけら）
 
-    /// 写真を上げ、写真の記法を本文に入れた書きかけを開く。時刻は一番早い一枚の撮影時刻
-    private func makeFromPhotos(_ assets: [PHAsset]) {
-        let sorted = assets.sorted { ($0.creationDate ?? .distantFuture) < ($1.creationDate ?? .distantFuture) }
-        guard !sorted.isEmpty else { return }
-        let at = sorted.first?.creationDate ?? JST.now
-        var d = Draft.new(at: at, photoAssetIDs: sorted.map(\.localIdentifier))
-        Task {
-            var urls: [String] = []
-            for (i, a) in sorted.enumerated() {
-                busy = "写真を上げています（\(i + 1)/\(sorted.count)）"
-                do {
-                    let jpeg = try await PhotoMaterials.jpeg(for: a)
-                    urls.append(try await API.shared.uploadPhoto(jpeg: jpeg, kakeraId: d.id, writtenAt: d.photoWrittenAt, n: i + 1))
-                } catch {
-                    busy = nil
-                    alert = "写真を上げられませんでした: \(error.localizedDescription)"
-                    return
-                }
-            }
-            busy = nil
-            d.body = KakeraBody.appendingPhotos("", urls)
-            draft = d
-        }
-    }
-
-    /// 港の材料から書きかけを開く。時刻は材料の時刻、無ければ書いた時刻（いま）
-    private func makeFromMaterial(_ m: Material) {
-        let at = m.occurredDate ?? JST.now
-        if let item = m.tayoriItemID {
-            draft = .new(body: MinatoMaterials.body(m), at: at, tayoriItemID: item)
+    /// 材料の行を押したとき: その材料に紐づくかけらを書く。時刻は材料の時刻（天気・からだ・本は押した時刻をその日に置く）。
+    /// 本文は空から（材料そのものは行に出ている）。保存すると POST /api/material-link で紐づき、一覧では材料のすぐ下に出る
+    private func makeComment(_ m: TimelineMaterial) {
+        let at = MaterialTimeline.commentAt(m, on: day)
+        if let item = m.material.tayoriItemID {
+            draft = .new(at: at, tayoriItemID: item, materialRef: m.ref)
         } else {
-            draft = .new(body: MinatoMaterials.body(m), at: at, materialKey: m.markKey)
+            draft = .new(at: at, materialKey: m.ref, materialRef: m.ref)
         }
-    }
-
-    /// 地名を本文にした書きかけ。時刻はその場所の最初の一枚
-    private func makeFromPlace(_ p: Place) {
-        draft = .new(body: p.name + "\n", at: p.firstAt, materialKey: p.markKey)
     }
 }
 

@@ -3,7 +3,7 @@
 # 検証用のシミュレータ（Kakera-Fixture・起動したまま使い回す）に入れ直し、-kakeraDate DATE で「今日」を DATE にして開き、
 # WAIT 秒待って ios/build/shot-NAME.png に撮る。XCUITest は使わない。
 #   ARGS は -kakeraDate より前に渡すので、ARGS に -kakeraDate を書けばそちらが勝つ。
-#   ARGS の例: -kakeraScrollTo map（きょうの地図まで送る）・-kakeraScrollTo materials・-kakeraOpen katachi・-kakeraDate 2026-11-27T09:00
+#   ARGS の例: -kakeraScrollTo map（きょうの地図まで送る）・-kakeraScrollTo <一覧の行の id>（例 "2026-11-27|18|material-hevy|workout:fixture-1"）・-kakeraOpen katachi・-kakeraDate 2026-11-27T09:00
 set -euo pipefail
 
 IOS="$(cd "$(dirname "$0")/.." && pwd)"

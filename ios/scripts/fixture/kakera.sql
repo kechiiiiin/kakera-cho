@@ -1,6 +1,6 @@
 -- 検証用のかけら帳 D1 の擬似データ（make fixture が schema.sql → migrations/0001〜 の後に流す）。
 -- 実名・自宅の座標は書かない（場所は駅・公園など公共の場所だけ）。UI テストが同じ id で足すものは同じ id にしてある
--- 主な日: 2026-11-27（かけら6件・場所3件・かたち1つ）。月カレンダー用に 11/10・11/15、軌跡の日 11/25・11/26 の駅
+-- 主な日: 2026-11-27（かけら8件（うち港の材料に付けたコメント2件）・場所3件・かたち1つ）。月カレンダー用に 11/10・11/15、軌跡の日 11/25・11/26 の駅
 
 INSERT INTO kakera (id, body, written_at, updated_at) VALUES
   ('01M8G1XGR5Z9FH03MGMG5TD9V3', '朝いちばんに窓を開けたら、思ったより冷えていた。', '2026-11-27T06:40:00+09:00', '2026-11-28T12:00:00+09:00'),
@@ -32,3 +32,11 @@ INSERT INTO katachi (id, date, title, updated_at) VALUES
 INSERT INTO katachi_kakera (katachi_id, kakera_id) VALUES
   ('01M8G1XQZ1N3GHFZ1HTWAQMXAM', '01M8G1XGR5Z9FH03MGMG5TD9V3'),
   ('01M8G1XQZ1N3GHFZ1HTWAQMXAM', '01M8G1XHB54BM5AKETFG0MS477');
+
+-- 港の材料に付けたコメント（0015・思い出す材料を一覧に混ぜる 2026-11-30）: 記事（tayori|item:900001・08:20）と天気（終日）に1つずつ
+INSERT INTO kakera (id, body, written_at, updated_at) VALUES
+  ('01M8G1XK0000000000000000C1', '短いけれど、冬の朝の空気がそのまま書いてあった。', '2026-11-27T08:20:00+09:00', '2026-11-28T12:00:00+09:00'),
+  ('01M8G1XK0000000000000000C2', '晴れていて、洗濯物がよく乾いた。', '2026-11-27T13:10:00+09:00', '2026-11-28T12:00:00+09:00');
+INSERT INTO kakera_material (kakera_id, material_ref, created_at) VALUES
+  ('01M8G1XK0000000000000000C1', 'tayori|item:900001', '2026-11-28T12:00:00+09:00'),
+  ('01M8G1XK0000000000000000C2', 'weather|day:2026-11-27', '2026-11-28T12:00:00+09:00');

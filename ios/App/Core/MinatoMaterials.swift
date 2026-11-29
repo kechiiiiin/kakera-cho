@@ -21,8 +21,9 @@ final class MinatoMaterials {
     /// 並べる順（本人の挙げた順）。ここに無いものは後ろに港の順で
     nonisolated static let order = ["tayori", "nobu", "health", "weather", "ambient", "hevy"]
 
-    /// かけら帳の画面には出さない出どころ。港の収集は続ける（啓輔さん「やりとりは消してOK」2026-11-29）
-    nonisolated static let hidden: Set<String> = ["vault-log"]
+    /// かけら帳の画面には出さない出どころ。港の収集は続ける（啓輔さん「やりとりは消してOK」2026-11-29・
+    /// Mac の作業は 2026-11-30「思い出す材料を一覧に混ぜる」で画面に出さないことにした）
+    nonisolated static let hidden: Set<String> = ["vault-log", "ambient"]
 
     static func title(_ g: MaterialGroup) -> String {
         switch g.source {
@@ -90,7 +91,6 @@ final class MinatoMaterials {
                 let what = res.status == "skipped" ? "見送り" : "失敗"
                 return "\(res.label): \(what)" + (res.reason.map { "（\($0)）" } ?? "")
             }
-            collectNotes.append("Mac の作業は次の送り出しで入ります")
         } catch {
             collectedDay = target
             collectNotes = ["集められませんでした: \(error.localizedDescription)"]
@@ -118,7 +118,7 @@ final class MinatoMaterials {
     // MARK: 材料 → かけら
 
     /// 一覧に出す小さな添え書き
-    static func sub(_ m: Material) -> String? {
+    nonisolated static func sub(_ m: Material) -> String? {
         switch m.source {
         case "tayori": return m.detail["feed_title"]?.string
         case "health":
@@ -131,12 +131,12 @@ final class MinatoMaterials {
         }
     }
 
-    static func displayTitle(_ m: Material) -> String {
+    nonisolated static func displayTitle(_ m: Material) -> String {
         return m.title
     }
 
     /// 書きかけの本文
-    static func body(_ m: Material) -> String {
+    nonisolated static func body(_ m: Material) -> String {
         switch m.source {
         case "tayori":
             // 第一弾と同じ: URL を一行に置き（リンクカードになる）、便りのコメントがあれば添える

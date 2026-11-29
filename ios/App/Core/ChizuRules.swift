@@ -64,7 +64,7 @@ enum Chizu {
             return nil // 写真は rows() で .photos のまとまりになるので、ここには来ない（まとまりは呼び出し側で扱う）
         case .yotei:
             return nil // 予定は番号・地図のピンを持たない（場所の文字から座標を引く処理は 2026-11-30 にやめた）
-        case .kakera:
+        case .kakera, .material, .comment:
             return nil
         }
     }

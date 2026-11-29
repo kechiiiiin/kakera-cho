@@ -16,11 +16,13 @@ struct Draft: Identifiable {
     var tayoriItemID: Int?
     /// 港の材料・行った場所の印の鍵（「出どころ|id」）
     var materialKey: String?
+    /// 港の材料に付けるコメントなら、その材料の鍵（「出どころ|id」）。保存したら POST /api/material-link で紐づける
+    var materialRef: String?
 
     static func new(body: String = "", at date: Date, photoAssetIDs: [String] = [], tayoriItemID: Int? = nil, materialKey: String? = nil,
-                    id: String = ULID.make()) -> Draft {
+                    materialRef: String? = nil, id: String = ULID.make()) -> Draft {
         Draft(id: id, body: body, writtenAt: date, photoWrittenAt: JST.writtenAt(date), original: nil,
-              photoAssetIDs: photoAssetIDs, tayoriItemID: tayoriItemID, materialKey: materialKey)
+              photoAssetIDs: photoAssetIDs, tayoriItemID: tayoriItemID, materialKey: materialKey, materialRef: materialRef)
     }
 
     static func edit(_ k: Kakera) -> Draft {
@@ -208,6 +210,12 @@ struct EditorView: View {
                 }
             } else {
                 _ = try await API.shared.createKakera(id: draft.id, body: trimmed, writtenAt: JST.writtenAt(draft.writtenAt))
+                if let ref = draft.materialRef {
+                    // かけらは保存できている。紐づけだけ失敗したら、ふつうのかけらとして一覧に出る（止めずに知らせる）
+                    do { try await API.shared.linkMaterial(kakeraId: draft.id, ref: ref) } catch {
+                        Toast.shared.say("材料には紐づけられませんでした（かけらは保存しました）")
+                    }
+                }
                 if let word = WordRules.wordsOf(trimmed).first { Toast.shared.say("「\(word)」のページに溜まりました") }
             }
             if !draft.photoAssetIDs.isEmpty { UsedMarks.shared.markPhotos(draft.photoAssetIDs) }

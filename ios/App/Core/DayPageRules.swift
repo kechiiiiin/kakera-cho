@@ -62,12 +62,15 @@ struct TimelineYotei: Hashable {
     var ref: String { yotei.ref }
 }
 
-/// きょうの一覧の一行（段階1はかけらと場所、段階2で写真、段階3で予定）
+/// きょうの一覧の一行（段階1はかけらと場所、段階2で写真、段階3で予定、2026-11-30 に港の材料とそのコメント）
 enum TimelineItem: Identifiable, Hashable {
     case yotei(TimelineYotei)
     case basho(Basho)
+    case material(TimelineMaterial)
     case photo(TimelinePhoto)
     case kakera(Kakera)
+    /// 材料に紐づいたかけら（材料の行のすぐ下に出す。段と並びは材料に付いていく）
+    case comment(TimelineComment)
 
     var id: String {
         switch self {
@@ -75,6 +78,8 @@ enum TimelineItem: Identifiable, Hashable {
         case .basho(let b): return "basho-\(b.id)"
         case .photo(let p): return "photo-\(p.ref)"
         case .yotei(let y): return "yotei-\(y.ref)"
+        case .material(let m): return "material-\(m.ref)"
+        case .comment(let c): return "comment-\(c.kakera.id)"
         }
     }
 
@@ -84,25 +89,35 @@ enum TimelineItem: Identifiable, Hashable {
         case .basho(let b): return b.atDate
         case .photo(let p): return p.shownAt
         case .yotei(let y): return y.shownAt
+        case .material(let m): return m.shownAt
+        case .comment(let c): return c.parent.shownAt // 段は材料に付いていく（かけら自身の時刻は timeLabel）
         }
     }
 
-    /// 終日の予定（一覧の先頭・時刻欄は「終日」）
+    /// 終日の予定・終日の材料（一覧の先頭・時刻欄は「終日」）。材料のコメントは材料に付いていく
     var isAllDay: Bool {
-        if case .yotei(let y) = self { return y.yotei.isAllDay }
-        return false
+        switch self {
+        case .yotei(let y): return y.yotei.isAllDay
+        case .material(let m): return m.isAllDay
+        case .comment(let c): return c.parent.isAllDay
+        default: return false
+        }
     }
 
-    /// 時刻欄の文字
-    var timeLabel: String { isAllDay ? "終日" : JST.time(date) }
+    /// 時刻欄の文字（読み上げ用。材料のコメントはかけら自身の時刻）
+    var timeLabel: String {
+        if case .comment(let c) = self { return JST.time(c.kakera.writtenDate) }
+        return isAllDay ? "終日" : JST.time(date)
+    }
 
-    /// 同じ時刻（分まで同じ）のときの並び: 予定(0)→場所(1)→写真(2)→かけら(3)
+    /// 同じ時刻（分まで同じ）のときの並び: 予定(0)→場所(1)→材料(2)→写真(3)→かけら(4)。コメントは merge で材料の直後に差し込む
     var kindRank: Int {
         switch self {
         case .yotei: return 0
         case .basho: return 1
-        case .photo: return 2
-        case .kakera: return 3
+        case .material, .comment: return 2
+        case .photo: return 3
+        case .kakera: return 4
         }
     }
 
@@ -113,6 +128,8 @@ enum TimelineItem: Identifiable, Hashable {
         case .basho(let b): return b.id
         case .photo(let p): return p.ref
         case .yotei(let y): return y.ref
+        case .material(let m): return MaterialTimeline.sortKey(m)
+        case .comment(let c): return MaterialTimeline.sortKey(c.parent) + "|" + c.kakera.id
         }
     }
 
@@ -130,10 +147,26 @@ enum TimelineItem: Identifiable, Hashable {
 enum DayPage {
     /// かけら・場所・写真を時刻順に1本にする（同じ分は 予定→場所→写真→かけら）。
     /// 名前が住所の形の自動記録（Basho.isAddressOnly）は一覧に出さない（地図には小さな点で残す・DayView 側）
-    static func merge(kakera: [Kakera], basho: [Basho], photos: [TimelinePhoto] = [], yotei: [TimelineYotei] = []) -> [TimelineItem] {
+    /// 港の材料（MaterialTimeline.items で作ったもの）も時刻の位置に混ぜ、材料に紐づいたかけら（links: かけらの id → 材料の鍵）は
+    /// その材料の行のすぐ下に寄せる（書いた順）。紐づいた材料が一覧に無い（外した・港が読めない）かけらは、ふつうのかけらとして自分の時刻に出す
+    static func merge(kakera: [Kakera], basho: [Basho], photos: [TimelinePhoto] = [], yotei: [TimelineYotei] = [],
+                      materials: [TimelineMaterial] = [], links: [String: String] = [:]) -> [TimelineItem] {
         let shown = basho.filter { !Basho.isAddressOnly(name: $0.name, source: $0.source) }
-        return (yotei.map(TimelineItem.yotei) + kakera.map(TimelineItem.kakera) + shown.map(TimelineItem.basho) + photos.map(TimelineItem.photo))
+        let refs = Set(materials.map(\.ref))
+        var notes: [String: [Kakera]] = [:]
+        var plain: [Kakera] = []
+        for k in kakera {
+            if let r = links[k.id], refs.contains(r) { notes[r, default: []].append(k) } else { plain.append(k) }
+        }
+        let base = (yotei.map(TimelineItem.yotei) + plain.map(TimelineItem.kakera) + shown.map(TimelineItem.basho)
+                    + materials.map(TimelineItem.material) + photos.map(TimelineItem.photo))
             .sorted(by: TimelineItem.ordered)
+        guard !notes.isEmpty else { return base }
+        return base.flatMap { item -> [TimelineItem] in
+            guard case .material(let m) = item, let ks = notes[m.ref] else { return [item] }
+            let sorted = ks.sorted { ($0.writtenDate, $0.id) < ($1.writtenDate, $1.id) }
+            return [item] + sorted.map { .comment(TimelineComment(kakera: $0, parent: m)) }
+        }
     }
 
     /// その日の一覧に出す予定（外した印のある回を除く）
@@ -205,9 +238,10 @@ enum HourRow: Identifiable, Hashable {
         }
     }
 
-    /// 行の左の分（「40」）。終日の予定は空
+    /// 行の左の分（「40」）。終日の予定・材料と、材料の下のコメントは空
     var minuteLabel: String {
         if case .item(let i) = self, i.isAllDay { return "" }
+        if case .item(.comment) = self { return "" }
         return String(JST.time(date).suffix(2))
     }
 

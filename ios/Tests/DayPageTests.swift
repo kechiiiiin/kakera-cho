@@ -31,7 +31,7 @@ final class DayPageTests: XCTestCase {
             basho: [basho("B", "2026-11-27T12:30:50+09:00")]
         )
         XCTAssertEqual(items.map(\.id), ["basho-B", "kakera-K"])
-        XCTAssertEqual(items.map(\.kindRank), [1, 3])
+        XCTAssertEqual(items.map(\.kindRank), [1, 4])
         // 分が違えば時刻順のまま
         let apart = DayPage.merge(kakera: [kakera("K", "2026-11-27T12:29:59+09:00")], basho: [basho("B", "2026-11-27T12:30:00+09:00")])
         XCTAssertEqual(apart.map(\.id), ["kakera-K", "basho-B"])
@@ -323,13 +323,14 @@ final class DayPageTests: XCTestCase {
         MaterialStatus(source: source, label: source, status: status, count: 0, reason: nil, runAt: nil, trigger: nil)
     }
 
-    /// vault-log（ヘスティアとのやりとり）は港の収集は続けるが、かけら帳の画面には出さない（啓輔さん「やりとりは消してOK」2026-11-29）
-    func testMaterialsHidesVaultLog() {
+    /// vault-log（ヘスティアとのやりとり）と Mac の作業（ambient）は港の収集は続けるが、かけら帳の画面には出さない
+    /// （啓輔さん「やりとりは消してOK」2026-11-29・Mac の作業は 2026-11-30「思い出す材料を一覧に混ぜる」）
+    func testMaterialsHidesVaultLogAndAmbient() {
         let groups = [materialGroup("tayori"), materialGroup("vault-log"), materialGroup("ambient")]
-        XCTAssertEqual(MinatoMaterials.sortedGroups(groups).map(\.source), ["tayori", "ambient"])
+        XCTAssertEqual(MinatoMaterials.sortedGroups(groups).map(\.source), ["tayori"])
 
-        let status = [materialStatus("vault-log", status: "error"), materialStatus("ambient", status: "error")]
-        XCTAssertEqual(MinatoMaterials.errors(status).map(\.source), ["ambient"])
+        let status = [materialStatus("vault-log", status: "error"), materialStatus("ambient", status: "error"), materialStatus("hevy", status: "error")]
+        XCTAssertEqual(MinatoMaterials.errors(status).map(\.source), ["hevy"])
     }
 
     // MARK: 写真のまとまり（2026-11-29「写真をもっと大きく」）

@@ -145,6 +145,7 @@ private struct TrackSent: Decodable { let added: Int; let skipped: Int }
 private struct DaysEnvelope: Decodable { let days: [DaySummaryRow] }
 private struct DaySearchEnvelope: Decodable { let kakera: [KakeraHit]?; let places: [PlaceHit]? }
 private struct HiddenEnvelope: Decodable { struct Row: Decodable { let kind: String; let ref: String; let date: String }; let hidden: [Row] }
+private struct MaterialLinkEnvelope: Decodable { struct Row: Decodable { let kakeraId: String; let materialRef: String }; let links: [Row] }
 private struct PhotoUploaded: Decodable { let key: String; let url: String }
 private struct KatachiListEnvelope: Decodable { let katachi: [KatachiSummary] }
 private struct DetailEnvelope: Decodable {
@@ -275,6 +276,17 @@ final class API: @unchecked Sendable {
     func hidden(on day: String) async throws -> [String: Set<String>] {
         let r: HiddenEnvelope = try await call(.kakera, "GET", "/api/timeline-hidden", query: [URLQueryItem(name: "date", value: day)])
         return Dictionary(grouping: r.hidden, by: \.kind).mapValues { Set($0.map(\.ref)) }
+    }
+
+    /// 港の材料に付けたコメント（かけら）の紐づけ: かけらの id → 材料の鍵「出どころ|id」（Web の /api/material-link・0015）
+    func materialLinks(on day: String) async throws -> [String: String] {
+        let r: MaterialLinkEnvelope = try await call(.kakera, "GET", "/api/material-link", query: [URLQueryItem(name: "date", value: day)])
+        return Dictionary(r.links.map { ($0.kakeraId, $0.materialRef) }, uniquingKeysWith: { _, b in b })
+    }
+
+    /// かけらを材料に紐づける（新しいコメントを保存した直後に呼ぶ）
+    func linkMaterial(kakeraId: String, ref: String) async throws {
+        _ = try await send("POST", "/api/material-link", ["kakera_id": kakeraId, "material_ref": ref])
     }
 
     /// 月カレンダー: その月の日ごとの かけら・場所の数（気分も返ってくるが読まない）
