@@ -1,6 +1,7 @@
 #if DEBUG
 import SwiftUI
 import UIKit
+import Photos
 
 // 検査だけ（DEBUG）: 場面の台帳と、検査用の起動引数の読み口（ここ1か所。ほかのファイルは起動引数を読まない）。
 // かけら帳・すぐ届く作り設計 段階2。
@@ -47,6 +48,17 @@ final class SceneRequest {
     var seedEventsDay: String?
     var resetPhotoAdds = false
     var dryRunUpload = false
+    /// 一覧に足す見本の写真（端末のライブラリは許可できないので、絵の無い見本の写真で段の並びだけ見る）: (写真の id, 時刻)
+    var fakePhotos: [(ref: String, at: Date)] = []
+}
+
+/// 見本の写真（Photos のライブラリに無い。id と撮影時刻だけを持つ。絵は読めず、一覧では灰色の枠になる）
+final class FakePHAsset: PHAsset, @unchecked Sendable {
+    var fakeRef = ""
+    var fakeDate = Date()
+    override var localIdentifier: String { fakeRef }
+    override var creationDate: Date? { fakeDate }
+    static func make(_ ref: String, _ at: Date) -> FakePHAsset { let a = FakePHAsset(); a.fakeRef = ref; a.fakeDate = at; return a }
 }
 
 /// 場面の台帳。名前 → その状態の画面を組む（日付と、画面に頼むこと）
@@ -60,10 +72,15 @@ struct SceneDef {
 }
 
 enum Scenes {
+    static let fakePhotoRef = "fixture-photo-1/L0/001"
     static let fixtureKatachi = "01M8G1XQZ1N3GHFZ1HTWAQMXAM"
 
     static let table: [SceneDef] = [
         SceneDef(name: "day", note: "きょうの一覧（2026-11-27）") { _ in },
+        SceneDef(name: "day.photo-comment", note: "写真の段（2枚）のすぐ下に、写真に付けたコメントが出ている（2026-11-28・見本の写真）", day: "2026-11-28") {
+            $0.fakePhotos = [(Scenes.fakePhotoRef, JST.parse("2026-11-28T12:30:00+09:00") ?? Date()),
+                             ("fixture-photo-2", JST.parse("2026-11-28T12:33:00+09:00") ?? Date())]
+        },
         SceneDef(name: "day.map", note: "きょうの地図の節まで送ったところ", needsAction: true) { $0.scrollTo = "map" },
         SceneDef(name: "editor.empty", note: "新しいかけらを書く画面（キーボードあり）", needsAction: true) { $0.openEditor = true },
         SceneDef(name: "editor.pasted-photo", note: "末尾に横長の写真（4:3）を貼った直後・キーボードあり", needsAction: true) {

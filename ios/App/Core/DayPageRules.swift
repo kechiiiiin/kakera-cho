@@ -62,6 +62,23 @@ struct TimelineYotei: Hashable {
     var ref: String { yotei.ref }
 }
 
+/// 写真に紐づいたコメント（かけら）。写真の「まとまり」のすぐ下に出す（紐づけの鍵は PhotoComments.key）
+struct PhotoComment: Hashable {
+    let kakera: Kakera
+    /// 紐づく写真（TimelinePhoto.ref）と、その写真の一覧での時刻
+    let photoRef: String
+    let shownAt: Date
+}
+
+/// 写真に付けるコメント（かけら）の決まり。紐づけは材料と同じ D1 の kakera_material（material_ref = 「photo|端末の写真の localIdentifier」）。
+/// localIdentifier は日をまたいでも同じ写真なら同じ値（別の日から足した写真も同じ鍵）
+enum PhotoComments {
+    static let source = "photo"
+    static func key(_ photoRef: String) -> String { "\(source)|\(photoRef)" }
+    /// 写真に付けるコメントの時刻: 一覧での写真の時刻（撮影時刻。別の日から足した写真はこの日の同じ時刻）
+    static func commentAt(_ p: TimelinePhoto) -> Date { p.shownAt }
+}
+
 /// きょうの一覧の一行（段階1はかけらと場所、段階2で写真、段階3で予定、2026-11-30 に港の材料とそのコメント）
 enum TimelineItem: Identifiable, Hashable {
     case yotei(TimelineYotei)
@@ -71,6 +88,8 @@ enum TimelineItem: Identifiable, Hashable {
     case kakera(Kakera)
     /// 材料に紐づいたかけら（材料の行のすぐ下に出す。段と並びは材料に付いていく）
     case comment(TimelineComment)
+    /// 写真に紐づいたかけら（merge が写真の直後に置き、rows が写真のまとまりのすぐ下へ寄せる）
+    case photoComment(PhotoComment)
 
     var id: String {
         switch self {
@@ -80,6 +99,7 @@ enum TimelineItem: Identifiable, Hashable {
         case .yotei(let y): return "yotei-\(y.ref)"
         case .material(let m): return "material-\(m.ref)"
         case .comment(let c): return "comment-\(c.kakera.id)"
+        case .photoComment(let c): return "photocomment-\(c.kakera.id)"
         }
     }
 
@@ -91,6 +111,7 @@ enum TimelineItem: Identifiable, Hashable {
         case .yotei(let y): return y.shownAt
         case .material(let m): return m.shownAt
         case .comment(let c): return c.parent.shownAt // 段は材料に付いていく（かけら自身の時刻は timeLabel）
+        case .photoComment(let c): return c.shownAt
         }
     }
 
@@ -107,6 +128,7 @@ enum TimelineItem: Identifiable, Hashable {
     /// 時刻欄の文字（読み上げ用。材料のコメントはかけら自身の時刻）
     var timeLabel: String {
         if case .comment(let c) = self { return JST.time(c.kakera.writtenDate) }
+        if case .photoComment(let c) = self { return JST.time(c.kakera.writtenDate) }
         return isAllDay ? "終日" : JST.time(date)
     }
 
@@ -116,7 +138,7 @@ enum TimelineItem: Identifiable, Hashable {
         case .yotei: return 0
         case .basho: return 1
         case .material, .comment: return 2
-        case .photo: return 3
+        case .photo, .photoComment: return 3
         case .kakera: return 4
         }
     }
@@ -130,6 +152,7 @@ enum TimelineItem: Identifiable, Hashable {
         case .yotei(let y): return y.ref
         case .material(let m): return MaterialTimeline.sortKey(m)
         case .comment(let c): return MaterialTimeline.sortKey(c.parent) + "|" + c.kakera.id
+        case .photoComment(let c): return c.photoRef + "|" + c.kakera.id
         }
     }
 
@@ -153,19 +176,31 @@ enum DayPage {
                       materials: [TimelineMaterial] = [], links: [String: String] = [:]) -> [TimelineItem] {
         let shown = basho.filter { !Basho.isAddressOnly(name: $0.name, source: $0.source) }
         let refs = Set(materials.map(\.ref))
+        let photoKeys = Dictionary(photos.map { (PhotoComments.key($0.ref), $0) }, uniquingKeysWith: { a, _ in a })
         var notes: [String: [Kakera]] = [:]
+        var photoNotes: [String: [Kakera]] = [:]
         var plain: [Kakera] = []
         for k in kakera {
-            if let r = links[k.id], refs.contains(r) { notes[r, default: []].append(k) } else { plain.append(k) }
+            if let r = links[k.id], refs.contains(r) { notes[r, default: []].append(k) }
+            else if let r = links[k.id], photoKeys[r] != nil { photoNotes[r, default: []].append(k) }
+            else { plain.append(k) }
         }
         let base = (yotei.map(TimelineItem.yotei) + plain.map(TimelineItem.kakera) + shown.map(TimelineItem.basho)
                     + materials.map(TimelineItem.material) + photos.map(TimelineItem.photo))
             .sorted(by: TimelineItem.ordered)
-        guard !notes.isEmpty else { return base }
+        guard !notes.isEmpty || !photoNotes.isEmpty else { return base }
+        func byWritten(_ ks: [Kakera]) -> [Kakera] { ks.sorted { ($0.writtenDate, $0.id) < ($1.writtenDate, $1.id) } }
         return base.flatMap { item -> [TimelineItem] in
-            guard case .material(let m) = item, let ks = notes[m.ref] else { return [item] }
-            let sorted = ks.sorted { ($0.writtenDate, $0.id) < ($1.writtenDate, $1.id) }
-            return [item] + sorted.map { .comment(TimelineComment(kakera: $0, parent: m)) }
+            switch item {
+            case .material(let m):
+                guard let ks = notes[m.ref] else { return [item] }
+                return [item] + byWritten(ks).map { .comment(TimelineComment(kakera: $0, parent: m)) }
+            case .photo(let p):
+                guard let ks = photoNotes[PhotoComments.key(p.ref)] else { return [item] }
+                return [item] + byWritten(ks).map { .photoComment(PhotoComment(kakera: $0, photoRef: p.ref, shownAt: p.shownAt)) }
+            default:
+                return [item]
+            }
         }
     }
 
@@ -242,6 +277,7 @@ enum HourRow: Identifiable, Hashable {
     var minuteLabel: String {
         if case .item(let i) = self, i.isAllDay { return "" }
         if case .item(.comment) = self { return "" }
+        if case .item(.photoComment) = self { return "" }
         return String(JST.time(date).suffix(2))
     }
 
@@ -293,16 +329,24 @@ extension DayPage {
     /// （時刻の順を崩さない。今の「同じ時の中で続けて撮った分を横に並べる」を置き換えた）
     static func rows(_ items: [TimelineItem]) -> [HourRow] {
         var rows: [HourRow] = []
+        // 写真のコメントは、その写真が入っているまとまりが閉じるまで取っておき、まとまりのすぐ下に並べる（間に挟まっても分けない）
+        var pending: [HourRow] = []
+        func flush() { rows += pending; pending = [] }
         for item in items {
-            if case .photo(let p) = item, case .photos(let ps)? = rows.last, let last = ps.last,
-               samePhotoGroup(prevAt: last.shownAt, prevLocation: last.location, at: p.shownAt, location: p.location) {
+            if case .photoComment = item {
+                pending.append(.item(item))
+            } else if case .photo(let p) = item, case .photos(let ps)? = rows.last, let last = ps.last,
+                      samePhotoGroup(prevAt: last.shownAt, prevLocation: last.location, at: p.shownAt, location: p.location) {
                 rows[rows.count - 1] = .photos(ps + [p])
             } else if case .photo(let p) = item {
+                flush()
                 rows.append(.photos([p]))
             } else {
+                flush()
                 rows.append(.item(item))
             }
         }
+        flush()
         return rows
     }
 
@@ -310,6 +354,11 @@ extension DayPage {
     static func hours(_ items: [TimelineItem]) -> [HourBlock] {
         var blocks: [HourBlock] = []
         for row in rows(items) {
+            // 写真のコメントはまとまりの段に付いていく（まとまりが段をまたいでも離れない）
+            if case .item(.photoComment) = row, !blocks.isEmpty {
+                blocks[blocks.count - 1].rows.append(row)
+                continue
+            }
             let label = row.hourLabel
             if blocks.last?.label != label { blocks.append(HourBlock(label: label, rows: [])) }
             blocks[blocks.count - 1].rows.append(row)

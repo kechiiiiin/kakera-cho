@@ -1,3 +1,4 @@
+import Photos
 import CoreLocation
 import XCTest
 @testable import Kakera
@@ -368,5 +369,63 @@ final class DayPageTests: XCTestCase {
         XCTAssertTrue(DayPage.samePhotoGroup(prevAt: a, prevLocation: loc(35.0, 139.0), at: a.addingTimeInterval(5 * 60), location: nil))
         XCTAssertTrue(DayPage.samePhotoGroup(prevAt: a, prevLocation: nil, at: a.addingTimeInterval(5 * 60), location: nil))
         XCTAssertFalse(DayPage.samePhotoGroup(prevAt: a, prevLocation: nil, at: a.addingTimeInterval(11 * 60), location: nil))
+    }
+
+    // MARK: 写真に付けるコメント（写真の id は端末の localIdentifier・紐づけは「photo|id」）
+
+    private final class FakeAsset: PHAsset, @unchecked Sendable {
+        var rid = ""
+        var cd = Date()
+        override var localIdentifier: String { rid }
+        override var creationDate: Date? { cd }
+    }
+
+    private func photo(_ ref: String, _ at: String) -> TimelinePhoto {
+        let a = FakeAsset(); a.rid = ref; a.cd = date(at)
+        return TimelinePhoto(asset: a, shownAt: a.cd, added: false)
+    }
+
+    private func note(_ id: String, _ at: String) -> Kakera {
+        Kakera(id: id, body: "本文 \(id)", writtenAt: at, katachiId: nil, updatedAt: at)
+    }
+
+    func testPhotoCommentKey() {
+        XCTAssertEqual(PhotoComments.key("AB/L0/001"), "photo|AB/L0/001")
+    }
+
+    func testPhotoCommentComesRightAfterPhotoGroup() {
+        let p1 = photo("P1", "2026-11-27T12:30:00+09:00"), p2 = photo("P2", "2026-11-27T12:33:00+09:00")
+        let c = note("C1", "2026-11-27T12:30:00+09:00")
+        let before = note("K0", "2026-11-27T11:00:00+09:00"), after = note("K9", "2026-11-27T12:40:00+09:00")
+        let items = DayPage.merge(kakera: [before, c, after], basho: [], photos: [p1, p2], links: ["C1": "photo|P1"])
+        let rows = DayPage.rows(items)
+        // 写真2枚は1つのまとまり（P1 のコメントが間に挟まっても分けない）で、コメントはそのすぐ下
+        XCTAssertEqual(rows.map(\.id), ["kakera-K0", "photos-P1", "photocomment-C1", "kakera-K9"])
+        XCTAssertEqual(rows[2].minuteLabel, "")
+        XCTAssertEqual(rows[2].timeLabel, "12:30")
+        if case .photos(let ps) = rows[1] { XCTAssertEqual(ps.map(\.ref), ["P1", "P2"]) } else { XCTFail("まとまりのはず") }
+    }
+
+    func testPhotoCommentsKeepWrittenOrderAndStayInGroupBlock() {
+        // 11:58 と 12:02 は1つのまとまり。コメントは「11」の段のまとまりの下に付いていく
+        let p1 = photo("P1", "2026-11-27T11:58:00+09:00"), p2 = photo("P2", "2026-11-27T12:02:00+09:00")
+        let c1 = note("C1", "2026-11-27T12:02:00+09:00"), c2 = note("C2", "2026-11-27T11:58:00+09:00")
+        let items = DayPage.merge(kakera: [c1, c2], basho: [], photos: [p1, p2], links: ["C1": "photo|P2", "C2": "photo|P1"])
+        let blocks = DayPage.hours(items)
+        XCTAssertEqual(blocks.map(\.label), ["11"])
+        XCTAssertEqual(blocks[0].rows.map(\.id), ["photos-P1", "photocomment-C2", "photocomment-C1"])
+    }
+
+    func testPhotoCommentWithoutPhotoIsPlainKakera() {
+        // 写真を外した日（または別の写真の鍵）は、ふつうのかけらとして自分の時刻に出る
+        let c = note("C1", "2026-11-27T12:30:00+09:00")
+        let items = DayPage.merge(kakera: [c], basho: [], photos: [photo("P2", "2026-11-27T09:00:00+09:00")], links: ["C1": "photo|P1"])
+        XCTAssertEqual(items.map(\.id), ["photo-P2", "kakera-C1"])
+        XCTAssertEqual(DayPage.merge(kakera: [c], basho: [], links: ["C1": "photo|P1"]).map(\.id), ["kakera-C1"])
+    }
+
+    func testPhotoCommentAtIsPhotoTime() {
+        let p = photo("P1", "2026-11-27T12:30:00+09:00")
+        XCTAssertEqual(PhotoComments.commentAt(p), date("2026-11-27T12:30:00+09:00"))
     }
 }

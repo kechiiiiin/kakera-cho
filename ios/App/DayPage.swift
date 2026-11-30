@@ -107,6 +107,14 @@ struct DayItemRow: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("comment-\(c.kakera.id)")
+        case .photoComment(let c):
+            // 写真に紐づいたかけら: 材料のコメントと同じ見た目（左に細い縦の罫）
+            HStack(alignment: .top, spacing: 10) {
+                Capsule().fill(Theme.line).frame(width: 2)
+                kakeraBody(c.kakera)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("comment-\(c.kakera.id)")
         case .photo:
             EmptyView() // 写真は PhotoGroupView（まとまりにして横に並べる）
         }
@@ -385,6 +393,8 @@ enum PhotoAdds {
 struct PhotoViewer: View {
     let photos: [TimelinePhoto]
     @State var index: Int
+    /// 「コメント」: いま見ている写真に紐づくかけらを書く（呼び出し側が閉じてから書く画面を開く）
+    var onComment: ((TimelinePhoto) -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -405,6 +415,12 @@ struct PhotoViewer: View {
                         .accessibilityIdentifier("photoViewerIndex")
                 }
                 Spacer()
+                if let onComment, photos.indices.contains(index) {
+                    Button("コメント") { onComment(photos[index]) }
+                        .font(Theme.gothic(13, weight: .medium)).foregroundStyle(.white)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("commentOnPhoto")
+                }
                 Button("閉じる") { dismiss() }
                     .font(Theme.gothic(13, weight: .medium)).foregroundStyle(.white)
                     .frame(minWidth: 44, minHeight: 44)

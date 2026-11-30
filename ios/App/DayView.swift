@@ -125,7 +125,12 @@ struct DayView: View {
 
     private var dayPageWithSheets: some View {
         dayPageWithLoading
-            .fullScreenCover(item: $viewer) { v in PhotoViewer(photos: v.photos, index: v.index) }
+            .fullScreenCover(item: $viewer) { v in PhotoViewer(photos: v.photos, index: v.index, onComment: { p in
+                viewer = nil
+                // 全画面を閉じ終えてから書く画面を出す（同時に出すと重ならず落ちる）
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { makePhotoComment(p) }
+            })
+            }
             .sheet(item: $draft) { d in
                 EditorView(draft: d, cards: cards) { Task { await reload() } }
             }
@@ -299,7 +304,14 @@ struct DayView: View {
         let refs = DayPage.photoRefs(dayRefs: photos.assets.map(\.localIdentifier), hidden: hiddenPhotos,
                                      added: addedAssets.map(\.localIdentifier))
         let own = Set(refs.own), extra = Set(refs.added)
-        return photos.assets.filter { own.contains($0.localIdentifier) }.map {
+        #if DEBUG
+        let fakes: [TimelinePhoto] = SceneRequest.shared.fakePhotos.map {
+            TimelinePhoto(asset: FakePHAsset.make($0.ref, $0.at), shownAt: $0.at, added: false)
+        }
+        #else
+        let fakes: [TimelinePhoto] = []
+        #endif
+        return fakes + photos.assets.filter { own.contains($0.localIdentifier) }.map {
             TimelinePhoto(asset: $0, shownAt: $0.creationDate ?? .distantPast, added: false)
         } + addedAssets.filter { extra.contains($0.localIdentifier) }.map {
             TimelinePhoto(asset: $0, shownAt: DayPage.shownAt(taken: $0.creationDate ?? .distantPast, on: day), added: true)
@@ -384,6 +396,10 @@ struct DayView: View {
                 .onTapGesture { makeComment(m) }
                 .accessibilityAddTraits(.isButton)
         case .comment(let c):
+            DayItemRow(item: item, day: day, cards: cards, number: number) { pendingDelete = c.kakera }
+                .onTapGesture { draft = .edit(c.kakera) }
+                .accessibilityAddTraits(.isButton)
+        case .photoComment(let c):
             DayItemRow(item: item, day: day, cards: cards, number: number) { pendingDelete = c.kakera }
                 .onTapGesture { draft = .edit(c.kakera) }
                 .accessibilityAddTraits(.isButton)
@@ -595,6 +611,14 @@ struct DayView: View {
         } else {
             draft = .new(at: at, materialKey: m.ref, materialRef: m.ref)
         }
+    }
+}
+
+extension DayView {
+    /// 大きく見る画面の「コメント」: その写真に紐づくかけらを書く。時刻は写真の時刻。保存すると material-link に photo|<写真の id> で紐づき、
+    /// 一覧では写真のまとまりのすぐ下に出る
+    fileprivate func makePhotoComment(_ p: TimelinePhoto) {
+        draft = .new(at: PhotoComments.commentAt(p), materialRef: PhotoComments.key(p.ref))
     }
 }
 
