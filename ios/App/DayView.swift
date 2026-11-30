@@ -448,7 +448,7 @@ struct DayView: View {
         if r.resetPhotoAdds { PhotoAdds.removeAll() }
         seedEventsIfAsked()
         if let a = r.openApp { web = a }
-        if r.openEditor { draft = .new(at: effectiveEntryAt) }
+        if r.openEditor { draft = .new(body: r.editorBody ?? "", at: effectiveEntryAt) }
     }
     #endif
 

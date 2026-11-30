@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import UIKit
 
 // 検査だけ（DEBUG）: サーバーを立てずに画面を出すための「録った応答の再生」（かけら帳・すぐ届く作り設計 段階2）。
 //
@@ -173,6 +174,7 @@ final class FixtureURLProtocol: URLProtocol {
         if method == "GET", path.hasPrefix("/api/photo/") {
             lock.lock(); let up = uploads[path]; lock.unlock()
             if let up { return (200, up, "image/jpeg", photoDelay) }
+            if let d = sample(path) { return (200, d, "image/jpeg", photoDelay) }
         }
         if method == "DELETE" { return json(["ok": true]) }
         guard service(url) == "kakera" else { return nil }
@@ -193,6 +195,23 @@ final class FixtureURLProtocol: URLProtocol {
             return json(["added": n, "skipped": 0])
         default:
             return nil
+        }
+    }
+
+    /// 見本の写真 /api/photo/kakera/fixture/sample-<幅>x<高さ>.jpg（寸法の分からない既存の写真の代わり・場面 editor.photos-in-text）
+    static func sample(_ path: String) -> Data? {
+        let prefix = "/api/photo/kakera/fixture/sample-"
+        guard path.hasPrefix(prefix), path.hasSuffix(".jpg") else { return nil }
+        let wh = path.dropFirst(prefix.count).dropLast(4).split(separator: "x").compactMap { Int($0) }
+        guard wh.count == 2, (1...4000).contains(wh[0]), (1...4000).contains(wh[1]) else { return nil }
+        let size = CGSize(width: wh[0], height: wh[1])
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: f).jpegData(withCompressionQuality: 0.7) { ctx in
+            UIColor(red: 0.42, green: 0.52, blue: 0.40, alpha: 1).setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            UIColor(red: 0.85, green: 0.82, blue: 0.70, alpha: 1).setFill()
+            ctx.fill(CGRect(x: size.width * 0.25, y: size.height * 0.25, width: size.width * 0.5, height: size.height * 0.5))
         }
     }
 

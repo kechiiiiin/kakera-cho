@@ -19,9 +19,9 @@ make snap SCENE=day                         # 差分ビルド→入れ直し→b
 make snap SCENE=editor.pasted-photo AT=0,100,300,1000   # 操作の後の時間差の連写（@0ms.png …）
 make down                                   # 終わったら必ず
 ```
-- 場面（`App/Debug/Scenes.swift` の table）: `day`（2026-11-27）・`day.map`・`editor.empty`・`editor.pasted-photo`（横長4:3）・`editor.pasted-photo-portrait`（縦長3:4）・`editor.pasted-photo-wide`（3:1）・`katachi.read`・`convert`
+- 場面（`App/Debug/Scenes.swift` の table）: `day`（2026-11-27）・`day.map`・`editor.empty`・`editor.pasted-photo`（横長4:3）・`editor.pasted-photo-portrait`（縦長3:4）・`editor.pasted-photo-wide`（3:1）・`editor.pasted-photo-kb-hide`（貼ってキーボードを閉じる）・`editor.photos-in-text`（文の間に写真2枚と埋め込み・寸法は読むまで不明）・`katachi.read`・`convert`
 - アプリが自分で撮る: 読み込みが済んだ合図（通信が止まった）で PNG と JSON を書いて終わる。決め打ちの待ちは無い。PNG にキーボードは写らない（位置は JSON の `keyboard_top`）
-- JSON（書く欄の場面）: `editor.caret`・`boards[].content`（本文の座標）・`content_size`・`content_offset`・`toolbar`・`keyboard_top`、`checks` に12-01 の不具合の条件（カーソルが板の下・contentSize が板の下端以上・板が帯とキーボードに重ならない）
+- JSON（書く欄の場面）: `editor.caret`・`boards[].content`（本文の座標）・`content_size`・`content_offset`・`toolbar`・`keyboard_top`、`checks` に12-01 の不具合の条件（カーソルが板の下・contentSize が板の下端以上・板が帯とキーボードに重ならない）と、記法の文字が欄に無い・文字が板に重ならない・板どうしが重ならない
 - 録った応答 `Fixtures/api/<kakera|minato>/<METHOD>_<path>[@<query>].json`（検証用 D1 の擬似データだけ・実名を入れない）。書き込み（かけら・写真の upload）は決まった応答、写真の GET は 600ms 遅らせる。録りの無い GET は `build/fixture-misses.log` に出る
 - 録り直し: `make fixture`（初回だけ・検証用 D1・シミュレータ Kakera-Fixture）→ `make fixtures-record`（検証用サーバーを立てて全場面を流す）→ `make down`
 - 本物の検証用サーバーで見たいとき: `make dev-up` → `make shot DATE=2026-11-27 NAME=x [ARGS="-kakeraScrollTo map"]` → `make down`
@@ -33,7 +33,7 @@ make down                                   # 終わったら必ず
 | 文言・余白・色 | 表で画面→ファイルを引く → 直す → `make unit` → `make snap SCENE=…`（その画面）→ PNG と JSON を見て報告 |
 | 並び・表示の条件 | 決まりは `App/Core/*Rules.swift`（単体テスト付き）。直したらテストに1件足す → `make unit` → `make snap` |
 | API・D1 をまたぐ | Web の `src/`・`migrations/` も触る（`npm test`・`npm run check`・`npx tsc --noEmit -p .`・`npm run build`）。形は `App/Core/API.swift`・`Models.swift` と往復一致。応答の形を変えたら `make fixtures-record`。出荷は `scripts/ship.sh`（ヘスティア） |
-| 書く欄（貼る・写真） | `MarkdownEditor.swift`。`make snap SCENE=editor.pasted-photo AT=0,100,300,1000` の JSON の `checks` を見る → `make unit-sim`（シミュレータの XCTest）も通す |
+| 書く欄（貼る・写真） | `MarkdownEditor.swift`（写真・カード・埋め込みの行は添付の1文字・元の行は添付が持つ。分け方は `Core/EditorDocument.swift`）。`make snap SCENE=editor.pasted-photo AT=0,100,300,1000` の `checks` → `make unit-sim`（往復・×・削除キー・コピー・配置の数値）。本文の取り出しを触ったら `make roundtrip`（本番の全件・読むだけ） |
 
 ## 画面の呼び名 → ファイル
 | 画面・部品 | ファイル | 確かめ |

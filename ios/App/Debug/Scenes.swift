@@ -39,6 +39,10 @@ final class SceneRequest {
     var openEditor = false
     /// 書く欄が開いてキーボードが出たら、見本の写真をこの縦横比（高さ÷幅）で貼る
     var pastePhotoAspect: CGFloat?
+    /// 書く欄を開くときの本文（新しいかけらとして・キーボードあり）
+    var editorBody: String?
+    /// 写真を貼った後、キーボードを閉じる
+    var hideKeyboardAfterPaste = false
     var scrollTo: String?
     var seedEventsDay: String?
     var resetPhotoAdds = false
@@ -71,6 +75,15 @@ enum Scenes {
         // 仮の縦横比（0.75）とも、キーボードがあるときの高さの上限とも違う高さになる比。読み込み前から最終の高さで空くかを見分ける
         SceneDef(name: "editor.pasted-photo-wide", note: "末尾に横に細長い写真（3:1）を貼った直後・キーボードあり", needsAction: true) {
             $0.openEditor = true; $0.pastePhotoAspect = 1.0 / 3.0
+        },
+        // 文の間の写真2枚（寸法の分からない既存の写真・読み込みは 600ms 遅れる）と YouTube の埋め込み。カーソルは末尾
+        SceneDef(name: "editor.photos-in-text", note: "文の間に写真2枚（縦長・横長・寸法は読み込むまで分からない）と埋め込み", needsAction: true) {
+            $0.openEditor = true
+            $0.editorBody = "朝の散歩。\n![](/api/photo/kakera/fixture/sample-900x1200.jpg)\n川沿いを歩いた。\n![](/api/photo/kakera/fixture/sample-1600x900.jpg)\n"
+                + "https://youtu.be/dQw4w9WgXcQ\n帰りにパンを買った。"
+        },
+        SceneDef(name: "editor.pasted-photo-kb-hide", note: "末尾に横長の写真を貼った後、キーボードを閉じたところ", needsAction: true) {
+            $0.openEditor = true; $0.pastePhotoAspect = 1200.0 / 1600.0; $0.hideKeyboardAfterPaste = true
         },
         SceneDef(name: "katachi.read", note: "かたち（2026-11-27）を読む画面") {
             $0.openApp = .katachi; $0.push = ["read:\(fixtureKatachi)"]
@@ -134,6 +147,11 @@ enum Scenes {
         guard r.openEditor || r.pastePhotoAspect != nil else { return }
         await SceneProbe.waitKeyboardShown(timeout: 3)
         if let a = r.pastePhotoAspect { await editor.demoPasteTestPhoto(aspect: a) }
+        if r.hideKeyboardAfterPaste {
+            editor.textView.resignFirstResponder()
+            let end = Date().addingTimeInterval(2)
+            while SceneProbe.keyboardShownAt != nil, Date() < end { try? await Task.sleep(for: .milliseconds(20)) }
+        }
         SceneShooter.markAction()
     }
 
@@ -295,6 +313,11 @@ enum SceneShooter {
             c["board_clear_of_toolbar"] = vis.map { b in SceneProbe.toolbar.map { !b.insetBy(dx: 0, dy: 0.5).intersects($0) } ?? true } ?? true
             c["board_clear_of_keyboard"] = vis.map { b in kb.map { b.maxY <= $0.minY + 0.5 } ?? true } ?? true
             c["board_visible"] = vis != nil
+            // 添付にしてから: 記法の文字が欄に無い・文字の行が板に重ならない・板どうしも重ならない
+            c["no_photo_markup"] = !tv.textStorage.string.contains("](/api/photo/")
+            c["text_clear_of_boards"] = !tv.debugTextOverlapsBoards()
+            let frames = boards.map(\.frame)
+            c["boards_disjoint"] = !frames.enumerated().contains { i, f in frames.dropFirst(i + 1).contains { $0.insetBy(dx: 0, dy: 0.5).intersects(f) } }
             o["checks"] = c
         }
         return o

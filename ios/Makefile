@@ -19,7 +19,7 @@
 #   make generate   xcodegen で .xcodeproj を作る（生成物はコミットしない）。全画面 SwiftUI（WebView は使わない・かけら帳ネイティブ化設計）
 #   make fixtures   Swift に移した決まりの期待値を Web の関数（src/lib）から書き出す（Tests/Fixtures/rules.json・コミットする）
 #   make roundtrip  本番の全かけらの本文を読み取りだけで取り出し（wrangler d1 execute --remote の SELECT・build/ に置く・gitignore）、
-#                   書く欄に入れて触らずに出すと1文字も変わらないことを XCTest で確かめる
+#                   書く欄に入れて触らずに出すと1文字も変わらないことを XCTest で確かめる（Mac の swift test で EditorDocument の往復も）
 #   make sim        シミュレータ向けにビルドだけ通す（Team ID 不要・アドホック署名・arm64 だけ）
 #   make run-local  シミュレータ Kakera-iPhone で起動し、ローカルの Worker（かけら帳 :4321・港 :8793）に向ける
 #   make run-local-minato-prod  かけら帳はローカル・港は本番（読むだけ。トークンはアプリのキーチェーンに入っていること）
@@ -135,7 +135,7 @@ snap: build/.app-built
 
 # 録り直し: 検証用サーバー（make fixture の擬似データ）を立てて、全場面をアプリに流し、受けた応答を Fixtures/api に上書きする。
 # 書き込み（かけら・写真の upload・軌跡）は録るときも本物へ流さない。使わなくなった録りは手で消す。終わったら make down
-SCENES = day day.map editor.empty editor.pasted-photo editor.pasted-photo-portrait editor.pasted-photo-wide katachi.read convert
+SCENES = day day.map editor.empty editor.pasted-photo editor.pasted-photo-portrait editor.pasted-photo-wide editor.photos-in-text editor.pasted-photo-kb-hide katachi.read convert
 fixtures-record: build/.app-built
 	@scripts/dev.sh up
 	@for s in $(SCENES); do SIM=$(SIM) SCENE=$$s RECORD=1 scripts/step.sh snap -- scripts/snap.sh || exit 1; done
@@ -173,8 +173,12 @@ BODIES = build/roundtrip/bodies.json
 roundtrip: $(PROJECT)/project.pbxproj
 	@mkdir -p build/roundtrip
 	cd .. && npx wrangler d1 execute kakera --remote --json --command "SELECT id, body FROM kakera ORDER BY id" > ios/$(BODIES)
+	@# Mac: 本文を文字と塊に分けてつなぎ直すと1バイトも変わらない（App/Core/EditorDocument.swift）
+	@set -o pipefail; KAKERA_BODIES="$(CURDIR)/$(BODIES)" swift test --build-system native --scratch-path .build \
+	  --filter EditorDocumentTests/testProductionBodiesRoundTrip 2>&1 | tee build/roundtrip-mac.log | grep -E "error:|roundtrip-mac|Executed [0-9]+ tests"
+	@# シミュレータ: 書く欄に入れて触らずに取り出すと1文字も変わらない（塊は添付の1文字になる）
 	@set -o pipefail; TEST_RUNNER_KAKERA_BODIES="$(CURDIR)/$(BODIES)" xcodebuild -project $(PROJECT) -scheme $(SCHEME) \
-	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- \
+	  -destination 'platform=iOS Simulator,name=$(SIM)' -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- \
 	  -only-testing:KakeraTests/EditorRoundTripTests test 2>&1 | tee build/roundtrip.log | \
 	  grep -E "(error):|roundtrip|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
 
