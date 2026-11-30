@@ -19,10 +19,13 @@
 #   make sim        シミュレータ向けにビルドだけ通す（Team ID 不要・アドホック署名・arm64 だけ）
 #   make run-local  シミュレータ Kakera-iPhone で起動し、ローカルの Worker（かけら帳 :4321・港 :8793）に向ける
 #   make run-local-minato-prod  かけら帳はローカル・港は本番（読むだけ。トークンはアプリのキーチェーンに入っていること）
-#   make archive    TestFlight 向けアーカイブ（Release・自動署名）。サービストークンをこの Mac のキーチェーンから埋め込む
+#   make archive    TestFlight 向けアーカイブ（既定は Beta＝最適化なし・自動署名）。サービストークンをこの Mac のキーチェーンから埋め込む
+#   make archive-optimized / release-optimized  最適化つき（Release）の archive／配布
+#   build/timing.jsonl に各段（app・shot・unit・unit-sim・archive・export/upload・Apple の処理完了 asc-valid）の秒を残す。
+#                   表は scripts/timing-report.sh。iOS のビルドは build/ios-build.lock で同時に1本（待った秒数を表示）
 #   make export-testflight  .ipa を build/export/ に書き出す（送らない）
 #   make upload     API キーで App Store Connect へ上げる（Release.local.env と .p8 が要る）
-#   make release    archive → upload（ビルド番号は日時で自動）
+#   make release    archive（Beta）→ upload（ビルド番号は日時で自動）。上げた後、Apple 側の処理完了を裏で見張って timing.jsonl に残す
 #   make icon       アプリアイコンを描き直す
 #
 # Team ID は ~/.config/kazoku-keijiban/team-id（1行・家族掲示板・便りと同じチーム）か `make ... TEAM=XXXXXXXXXX`。
@@ -46,7 +49,7 @@ ARCHIVE = build/Kakera.xcarchive
 KC_SERVICE ?= kakera-token
 SECRETS = Secrets.xcconfig
 
-.PHONY: fixture dev-up dev-down dev-status down doctor sim-reaper-plist install-sim-reaper uninstall-sim-reaper shot unit unit-sim app \
+.PHONY: archive-optimized release-optimized fixture dev-up dev-down dev-status down doctor sim-reaper-plist install-sim-reaper uninstall-sim-reaper shot unit unit-sim app \
 	 generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload \
 	export-testflight release require-team require-asc-key require-sim FORCE
 
@@ -70,7 +73,8 @@ APP_SRC := $(shell find App -type f 2>/dev/null) project.yml
 # アプリだけ（App/ が変わったときだけ xcodebuild を呼ぶ）
 build/.app-built: $(PROJECT)/project.pbxproj $(APP_SRC) | require-sim
 	@scripts/doctor.sh
-	@set -o pipefail; $(XCB) -scheme $(SCHEME) build 2>&1 | tee build/app-build.log | grep -E '(error|warning):|BUILD (SUCCEEDED|FAILED)' | grep -v 'BUILD SUCCEEDED' || true
+	@CONF_NAME=Debug scripts/step.sh app -- bash -c "$(XCB) -scheme $(SCHEME) build > build/app-build.log 2>&1" || true
+	@grep -E '(error|warning):|BUILD (SUCCEEDED|FAILED)' build/app-build.log | grep -v 'BUILD SUCCEEDED' || true
 	@grep -q 'BUILD SUCCEEDED' build/app-build.log || { echo "❌ ビルドに失敗（build/app-build.log）"; exit 1; }
 	@touch $@
 app: build/.app-built
@@ -118,15 +122,16 @@ uninstall-sim-reaper:
 	@rm -f $(REAPER_PLIST) && echo "見張りを外しました"
 
 shot: build/.app-built
-	@SIM=$(SIM) DATE="$(DATE)" NAME="$(NAME)" ARGS="$(ARGS)" WAIT="$(WAIT)" scripts/shot.sh
+	@SIM=$(SIM) DATE="$(DATE)" NAME="$(NAME)" ARGS="$(ARGS)" WAIT="$(WAIT)" scripts/step.sh shot -- scripts/shot.sh
 
 # 単体テスト（Mac で直接）。ios/Package.swift が App/Core をモジュール Kakera としてビルドし、Tests/ の XCTest を回す
 # （書く欄の往復・モザイクの JPEG・地図のカメラのように UIKit や画面の型に触るものは #if os(iOS) で unit-sim だけ）。
 # --build-system native: 既定の swiftbuild より no-op 11秒→6秒・1行変更 18秒→11秒（2026-11-29 計測）。native が無くなったら外す
 unit:
 	@mkdir -p build
-	@set -o pipefail; swift test --build-system native --scratch-path .build 2>&1 | tee build/unit.log | \
-	  grep -E "error:|Executed [0-9]+ tests|with [1-9][0-9]* failures"
+	@scripts/check-map.sh
+	@scripts/step.sh unit --nolock -- bash -c 'swift test --build-system native --scratch-path .build > build/unit.log 2>&1'; rc=$$?; \
+	  grep -E "error:|Executed [0-9]+ tests|with [1-9][0-9]* failures" build/unit.log; exit $$rc
 test: unit
 
 # 今までの単体テスト（シミュレータ・スキーム Kakera のテストは KakeraTests だけ。UI テストは 2026-11-30 にやめた）
@@ -135,9 +140,9 @@ unit-sim: $(PROJECT)/project.pbxproj
 	@mkdir -p build
 	@scripts/doctor.sh
 	@xcrun simctl list devices | grep -q "$(UNIT_SIM) (" || xcrun simctl create "$(UNIT_SIM)" "$(PHONE_TYPE)" > /dev/null
-	@set -o pipefail; xcodebuild -project $(PROJECT) -scheme $(SCHEME) -destination 'platform=iOS Simulator,name=$(UNIT_SIM)' \
-	  -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- -only-testing:KakeraTests test 2>&1 | tee build/test.log | \
-	  grep -E "(error|warning):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)"
+	@scripts/step.sh unit-sim -- bash -c "xcodebuild -project $(PROJECT) -scheme $(SCHEME) -destination 'platform=iOS Simulator,name=$(UNIT_SIM)' \
+	  -configuration Debug -derivedDataPath build-sim CODE_SIGN_IDENTITY=- -only-testing:KakeraTests test > build/test.log 2>&1"; rc=$$?; \
+	  grep -E "(error|warning):|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)" build/test.log; exit $$rc
 
 fixtures:
 	@mkdir -p build
@@ -184,10 +189,19 @@ run-local-minato-prod: sim
 RELEASE_ENV   = Release.local.env
 EXPORT_DIR    = build/export
 EXPORT_PLIST  = build/ExportOptions.generated.plist
+# archive の構成。Beta = 最適化なし（TestFlight 用の既定・速い）／Release = 最適化つき（make release-optimized）。
+# derivedData は構成ごとに使い回す（Release は今までの build/release のまま）
+ARCH_CONF    ?= Beta
+ifeq ($(ARCH_CONF),Release)
 RELEASE_DD    = build/release
+else
+RELEASE_DD    = build/release-$(shell echo $(ARCH_CONF) | tr A-Z a-z)
+endif
 DESTINATION  ?= export
-# ビルド番号（CFBundleVersion）: 「年月日.1時分」。上げるたびに増える。BUILD_NUMBER= で上書き可
-BUILD_NUMBER ?= $(shell date +%Y%m%d.1%H%M)
+# ビルド番号（CFBundleVersion）: 「年月日.1時分」。上げるたびに増える。BUILD_NUMBER= で上書き可（make の中で変わらないよう1回だけ決める）
+ifndef BUILD_NUMBER
+BUILD_NUMBER := $(shell date +%Y%m%d.1%H%M)
+endif
 
 # API キー（Release.local.env から読む。環境変数でも渡せる）。値は表示しない
 env_value = $(strip $(shell sed -n 's/^$(1)=//p' $(RELEASE_ENV) 2>/dev/null | tail -1))
@@ -210,23 +224,26 @@ require-asc-key:
 	@test -f "$(ASC_KEY_PATH)" || { echo "API キーがありません: ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8"; exit 1; }
 
 ## キーチェーン → Secrets.xcconfig（gitignore）→ generate → archive。値は表示しない。無ければ失敗
-archive: require-team require-asc-key
+archive: require-team require-asc-key $(PROJECT)/project.pbxproj
 	@scripts/doctor.sh
 	@umask 077; \
 	cid=$$(security find-generic-password -s $(KC_SERVICE) -a client-id -w 2>/dev/null) && [ -n "$$cid" ] || { echo "❌ キーチェーンに $(KC_SERVICE) / client-id がありません（Access のサービストークン kakera-ios を入れてください）"; exit 1; }; \
 	sec=$$(security find-generic-password -s $(KC_SERVICE) -a client-secret -w 2>/dev/null) && [ -n "$$sec" ] || { echo "❌ キーチェーンに $(KC_SERVICE) / client-secret がありません"; exit 1; }; \
 	printf 'KAKERA_ACCESS_CLIENT_ID = %s\nKAKERA_ACCESS_CLIENT_SECRET = %s\n' "$$cid" "$$sec" > $(SECRETS); \
 	echo "✅ $(SECRETS) を生成した（値は表示しない・gitignore 済み）"
-	xcodegen generate
 	@mkdir -p build
 	rm -rf $(ARCHIVE)
-	@echo "ビルド番号 $(BUILD_NUMBER) で archive します"
-	@set -o pipefail; xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release \
+	@echo "ビルド番号 $(BUILD_NUMBER)・構成 $(ARCH_CONF) で archive します（xcodegen は project.yml かファイルの並びが変わったときだけ）"
+	@BUILD_NUMBER=$(BUILD_NUMBER) CONF_NAME=$(ARCH_CONF) scripts/step.sh archive -- bash -c "xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(ARCH_CONF) \
 	  -destination 'generic/platform=iOS' -derivedDataPath $(RELEASE_DD) -archivePath $(ARCHIVE) \
-	  -allowProvisioningUpdates $(AUTH_FLAGS) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) archive 2>&1 \
-	  | tee build/archive.log | grep -E '(error|warning):|ARCHIVE (SUCCEEDED|FAILED)' ; \
-	  grep -q 'ARCHIVE SUCCEEDED' build/archive.log || { echo "archive に失敗しました（全文は build/archive.log）"; exit 1; }
-	@echo "できました: $(ARCHIVE)（ビルド $(BUILD_NUMBER)）。上げるなら make upload"
+	  -allowProvisioningUpdates $(AUTH_FLAGS) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) archive > build/archive.log 2>&1" || true
+	@grep -E '(error|warning):|ARCHIVE (SUCCEEDED|FAILED)' build/archive.log || true
+	@grep -q 'ARCHIVE SUCCEEDED' build/archive.log || { echo "archive に失敗しました（全文は build/archive.log）"; exit 1; }
+	@echo "できました: $(ARCHIVE)（ビルド $(BUILD_NUMBER)・$(ARCH_CONF)）。上げるなら make upload"
+
+## 最適化つきの Release で archive する（測るとき・最適化版を確かめたいとき）
+archive-optimized:
+	$(MAKE) archive ARCH_CONF=Release
 
 ## .xcarchive から App Store Connect 向けの .ipa を build/export/ に書き出す（送らない）
 export-testflight: require-team require-asc-key
@@ -236,17 +253,26 @@ export-testflight: require-team require-asc-key
 	cp ExportOptions.plist $(EXPORT_PLIST)
 	@plutil -replace teamID -string "$(TEAM)" $(EXPORT_PLIST)
 	plutil -replace destination -string $(DESTINATION) $(EXPORT_PLIST)
-	@set -o pipefail; xcodebuild -exportArchive -archivePath $(ARCHIVE) -exportPath $(EXPORT_DIR) \
-	  -exportOptionsPlist $(EXPORT_PLIST) -allowProvisioningUpdates $(AUTH_FLAGS) 2>&1 \
-	  | tee build/export.log | grep -E '(error|warning):|EXPORT (SUCCEEDED|FAILED)|Upload|Uploaded|uploaded' ; \
-	  grep -q 'EXPORT SUCCEEDED' build/export.log || { echo "export に失敗しました（全文は build/export.log）"; exit 1; }
-	@if [ "$(DESTINATION)" = export ]; then ls -lh $(EXPORT_DIR)/*.ipa; else echo "App Store Connect へ上げました（処理が済むと TestFlight に出る）"; fi
+	@bn=$$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' $(ARCHIVE)/Info.plist); \
+	  stage=export; [ "$(DESTINATION)" = upload ] && stage=upload; \
+	  BUILD_NUMBER=$$bn scripts/step.sh $$stage --nolock -- bash -c "xcodebuild -exportArchive -archivePath $(ARCHIVE) -exportPath $(EXPORT_DIR) \
+	  -exportOptionsPlist $(EXPORT_PLIST) -allowProvisioningUpdates $(AUTH_FLAGS) > build/export.log 2>&1" || true; \
+	  grep -E '(error|warning):|EXPORT (SUCCEEDED|FAILED)|Upload|Uploaded|uploaded' build/export.log || true; \
+	  grep -q 'EXPORT SUCCEEDED' build/export.log || { echo "export に失敗しました（全文は build/export.log）"; exit 1; }; \
+	  if [ "$(DESTINATION)" = export ]; then ls -lh $(EXPORT_DIR)/*.ipa; else \
+	    echo "App Store Connect へ上げました（処理が済むと TestFlight に出る）。Apple 側の処理を裏で見張ります（待たない・build/asc-watch.log）"; \
+	    (nohup scripts/asc-watch.sh $$bn --since $$(date +%s) >> build/asc-watch.log 2>&1 &) ; fi
 
 ## API キーで App Store Connect へ上げる（先に make archive）。アプリのレコードは App Store Connect で先に作っておく
 upload: require-asc-key
 	$(MAKE) export-testflight DESTINATION=upload
 
+# 既定は Beta（最適化なし）。最適化つきは make release-optimized
 release: archive upload
+
+release-optimized:
+	$(MAKE) archive ARCH_CONF=Release
+	$(MAKE) upload
 
 icon:
 	swift scripts/gen-icon.swift App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png

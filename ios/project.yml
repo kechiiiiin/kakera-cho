@@ -11,8 +11,14 @@ options:
   createIntermediateGroups: true
   minimumXcodeGenVersion: "2.40.0"
 
-# Release だけ Secrets.xcconfig（make archive が生成・gitignore）を読む。無ければ空のまま
+# Beta（TestFlight 用・最適化なし）と Release（最適化つき）だけ Secrets.xcconfig（make archive が生成・gitignore）を読む。無ければ空のまま
+# Beta は Release を土台にし、最適化と whole-module だけ外す（DEBUG は定義しない＝検査用の入口は入らない・署名と Info は Release と同じ）
+configs:
+  Debug: debug
+  Beta: release
+  Release: release
 configFiles:
+  Beta: Config/Release.xcconfig
   Release: Config/Release.xcconfig
 
 settings:
@@ -33,6 +39,10 @@ settings:
     # 読んだ記事は第二弾から港（minato）の tayori を読む（便りを直接呼ばない）
     KAKERA_SERVER_URL: "https://kakera.kechiiiiin.com"
     MINATO_SERVER_URL: "https://minato.kechiiiiin.com"
+  configs:
+    Beta:
+      SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+      SWIFT_COMPILATION_MODE: incremental
 
 targets:
   Kakera:
