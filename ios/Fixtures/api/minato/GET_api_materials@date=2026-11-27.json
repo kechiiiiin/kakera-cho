@@ -1,0 +1,243 @@
+{
+  "date" : "2026-11-27",
+  "groups" : [
+    {
+      "count" : 1,
+      "items" : [
+        {
+          "collected_at" : "2026-11-27T12:00:00Z",
+          "date" : "2026-11-27",
+          "detail" : {
+
+          },
+          "external_id" : "fixture-mac-1",
+          "id" : 7,
+          "occurred_at" : "2026-11-27T10:00:00+09:00",
+          "source" : "ambient",
+          "title" : "Mac の作業（出てはいけない）",
+          "url" : null
+        }
+      ],
+      "label" : "Mac でやったこと（Ambient Context）",
+      "source" : "ambient"
+    },
+    {
+      "count" : 1,
+      "items" : [
+        {
+          "collected_at" : "2026-11-27T12:00:00Z",
+          "date" : "2026-11-27",
+          "detail" : {
+            "kind" : "day",
+            "metrics" : [
+              {
+                "decimals" : 0,
+                "label" : "歩数",
+                "metric" : "steps",
+                "unit" : "歩",
+                "value" : 8432
+              }
+            ],
+            "sleep" : null
+          },
+          "external_id" : "day:2026-11-27",
+          "id" : 4,
+          "occurred_at" : null,
+          "source" : "health",
+          "title" : "歩数 8,432歩",
+          "url" : null
+        }
+      ],
+      "label" : "からだ帳",
+      "source" : "health"
+    },
+    {
+      "count" : 1,
+      "items" : [
+        {
+          "collected_at" : "2026-11-27T12:00:00Z",
+          "date" : "2026-11-27",
+          "detail" : {
+            "description" : null,
+            "end_time" : "2026-11-27T19:20:00+09:00",
+            "exercises" : [
+              {
+                "sets" : [
+                  {
+                    "reps" : 8,
+                    "type" : "normal",
+                    "weight_kg" : 60
+                  },
+                  {
+                    "reps" : 8,
+                    "type" : "normal",
+                    "weight_kg" : 60
+                  },
+                  {
+                    "reps" : 8,
+                    "type" : "normal",
+                    "weight_kg" : 60
+                  }
+                ],
+                "title" : "スクワット"
+              },
+              {
+                "sets" : [
+                  {
+                    "reps" : 10,
+                    "type" : "normal",
+                    "weight_kg" : 100
+                  },
+                  {
+                    "reps" : 10,
+                    "type" : "normal",
+                    "weight_kg" : 100
+                  }
+                ],
+                "title" : "レッグプレス"
+              }
+            ]
+          },
+          "external_id" : "workout:fixture-1",
+          "id" : 6,
+          "occurred_at" : "2026-11-27T18:30:00+09:00",
+          "source" : "hevy",
+          "title" : "脚の日",
+          "url" : null
+        }
+      ],
+      "label" : "筋トレ（Hevy）",
+      "source" : "hevy"
+    },
+    {
+      "count" : 1,
+      "items" : [
+        {
+          "collected_at" : "2026-11-27T12:00:00Z",
+          "date" : "2026-11-27",
+          "detail" : {
+            "book_id" : 900,
+            "book_title" : "手帳と暮らしの小さな本",
+            "cover_url" : null,
+            "kind" : "read"
+          },
+          "external_id" : "read:2026-11-27:900",
+          "id" : 5,
+          "occurred_at" : null,
+          "source" : "nobu",
+          "title" : "読んだ: 手帳と暮らしの小さな本",
+          "url" : null
+        }
+      ],
+      "label" : "読書（NoBu）",
+      "source" : "nobu"
+    },
+    {
+      "count" : 2,
+      "items" : [
+        {
+          "collected_at" : "2026-11-27T12:00:00Z",
+          "date" : "2026-11-27",
+          "detail" : {
+            "comment" : null,
+            "feed_title" : "読みもの便り",
+            "published_at" : "2026-11-26T21:00:00+09:00"
+          },
+          "external_id" : "item:900001",
+          "id" : 1,
+          "occurred_at" : "2026-11-27T08:20:00+09:00",
+          "source" : "tayori",
+          "title" : "冬の朝に読む短い随筆",
+          "url" : "https://example.com/essay"
+        },
+        {
+          "collected_at" : "2026-11-27T13:00:00Z",
+          "date" : "2026-11-27",
+          "detail" : {
+            "comment" : "帯の書き方が参考になる",
+            "feed_title" : "道具の話",
+            "published_at" : "2026-11-27T07:00:00+09:00"
+          },
+          "external_id" : "item:900002",
+          "id" : 2,
+          "occurred_at" : "2026-11-27T21:10:00+09:00",
+          "source" : "tayori",
+          "title" : "紙の手帳を続けるこつ",
+          "url" : "https://example.com/techo"
+        }
+      ],
+      "label" : "便りで読んだ記事",
+      "source" : "tayori"
+    },
+    {
+      "count" : 1,
+      "items" : [
+        {
+          "collected_at" : "2026-11-27T12:00:00Z",
+          "date" : "2026-11-27",
+          "detail" : {
+            "precipitation_sum" : 0,
+            "temperature_max" : 14,
+            "temperature_min" : 6,
+            "weather_code" : 0
+          },
+          "external_id" : "day:2026-11-27",
+          "id" : 3,
+          "occurred_at" : null,
+          "source" : "weather",
+          "title" : "晴れ・最高 14℃／最低 6℃",
+          "url" : null
+        }
+      ],
+      "label" : "天気",
+      "source" : "weather"
+    }
+  ],
+  "status" : [
+    {
+      "count" : 1,
+      "label" : "からだ帳",
+      "reason" : null,
+      "run_at" : "2026-11-27T12:00:00Z",
+      "source" : "health",
+      "status" : "ok",
+      "trigger" : "cron"
+    },
+    {
+      "count" : 1,
+      "label" : "筋トレ（Hevy）",
+      "reason" : null,
+      "run_at" : "2026-11-27T12:00:00Z",
+      "source" : "hevy",
+      "status" : "ok",
+      "trigger" : "cron"
+    },
+    {
+      "count" : 1,
+      "label" : "読書（NoBu）",
+      "reason" : null,
+      "run_at" : "2026-11-27T12:00:00Z",
+      "source" : "nobu",
+      "status" : "ok",
+      "trigger" : "cron"
+    },
+    {
+      "count" : 2,
+      "label" : "便りで読んだ記事",
+      "reason" : null,
+      "run_at" : "2026-11-27T12:00:00Z",
+      "source" : "tayori",
+      "status" : "ok",
+      "trigger" : "cron"
+    },
+    {
+      "count" : 1,
+      "label" : "天気",
+      "reason" : null,
+      "run_at" : "2026-11-27T12:00:00Z",
+      "source" : "weather",
+      "status" : "ok",
+      "trigger" : "cron"
+    }
+  ]
+}

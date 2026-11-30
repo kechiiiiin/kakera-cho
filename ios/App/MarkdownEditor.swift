@@ -184,6 +184,11 @@ final class MarkdownTextView: UITextView {
     var cards: LinkCards = [:]
     /// 写真の縦横比（高さ÷幅）。読めたら覚えて、行の下の余白を合わせる
     private var aspects: [String: CGFloat] = [:]
+
+    /// 分かっている縦横比: 読み込んだ画像 → 先に分かっている寸法（上げる前の JPEG・サーバの photos）。どちらも無ければ nil（仮の 0.75）
+    private func aspect(_ url: String) -> CGFloat? {
+        aspects[url] ?? PhotoSizes.shared.aspect(url).map { CGFloat($0) }
+    }
     private var overlays: [String: UIView] = [:]
     private let placeholderLabel = UILabel()
     var placeholder: String = "" { didSet { placeholderLabel.text = placeholder } }
@@ -243,9 +248,9 @@ final class MarkdownTextView: UITextView {
         guard markedTextRange == nil else { return }
         let width = previewWidth
         let visible = previewVisibleHeight
-        MarkdownStyler.apply(to: textStorage, cards: cards) { [aspects] p in
+        MarkdownStyler.apply(to: textStorage, cards: cards) { p in
             switch p {
-            case .photo(let url): return Self.photoHeight(width: width, aspect: aspects[url], visibleHeight: visible)
+            case .photo(let url): return Self.photoHeight(width: width, aspect: aspect(url), visibleHeight: visible)
             case .card: return 96
             case .embed: return 78
             }
@@ -306,7 +311,7 @@ final class MarkdownTextView: UITextView {
             guard let b = bottom else { continue }
             let height: CGFloat
             switch p {
-            case .photo(let url): height = Self.photoHeight(width: width, aspect: aspects[url], visibleHeight: visible)
+            case .photo(let url): height = Self.photoHeight(width: width, aspect: aspect(url), visibleHeight: visible)
             case .card: height = 96
             case .embed: height = 78
             }
@@ -392,6 +397,18 @@ final class MarkdownTextView: UITextView {
         setContentOffset(CGPoint(x: contentOffset.x, y: newY), animated: false)
     }
 
+    #if DEBUG
+    /// 検査だけ（App/Debug/Scenes.swift の JSON）: 重ねている板（写真・カード・埋め込み）の位置（本文の座標）
+    var debugBoards: [(kind: String, url: String?, frame: CGRect, imageLoaded: Bool)] {
+        overlays.map { key, v in
+            let text = String(key.split(separator: "|", maxSplits: 1).last ?? "")
+            let isPhoto = v.viewWithTag(77) != nil
+            let loaded = (v.subviews.first { $0 is UIImageView } as? UIImageView)?.image != nil
+            return (isPhoto ? "photo" : "card", isPhoto ? KakeraBody.photoURL(in: text) : nil, v.frame, loaded)
+        }.sorted { $0.frame.minY < $1.frame.minY }
+    }
+    #endif
+
     private func makeOverlay(_ p: MarkdownStyler.Preview, key: String) -> UIView {
         switch p {
         case .photo(let url):
@@ -427,7 +444,10 @@ final class MarkdownTextView: UITextView {
                 iv.image = img
                 if img.size.width > 0, let self {
                     let a = img.size.height / img.size.width
-                    if self.aspects[url] != a {
+                    // 先に分かっていた縦横比と同じなら、高さは変わらないので並べ直さない（貼った直後に2回動かないように）
+                    if let known = self.aspect(url), abs(known - a) < 0.002 {
+                        self.aspects[url] = known
+                    } else if self.aspects[url] != a {
                         self.aspects[url] = a
                         self.restyle()
                         // 高さが仮の値から実の値に変わって位置がずれるので、挿入直後と同じ直しをもう一度
@@ -695,7 +715,7 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
 
     #if DEBUG
     /// 検査専用: 長押しペースト・写真ボタンと同じ道（uploadAndInsert）を、見本の画像1枚で通す
-    /// （-kakeraDemoPastedPhoto・make shot で「貼った直後」の見え方を撮るため。既定は横長）
+    /// （場面 editor.pasted-photo・App/Debug/Scenes.swift。「貼った直後」の見え方を撮るため。既定は横長）
     func demoPasteTestPhoto(aspect: CGFloat = 1200.0 / 1600.0) async {
         let size = CGSize(width: 1600, height: 1600 * aspect)
         let format = UIGraphicsImageRendererFormat()
@@ -719,7 +739,7 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
                 let jpeg = try await jpegAt(i)
                 let n = KakeraBody.photoURLs(markdown).count + lines.count + 1
                 #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-kakeraDryRunUpload") {
+                if SceneRequest.shared.dryRunUpload {
                     throw APIError.transport("試験のため上げずに止めました")
                 }
                 #endif
@@ -803,6 +823,9 @@ struct MarkdownToolbar: View {
         .frame(height: 40)
         .overlay(alignment: .top) { Rule() }
         .overlay(alignment: .bottom) { Rule() }
+        #if DEBUG
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { SceneProbe.toolbar = $0 }
+        #endif
         .alert(asking == .link ? "リンクの URL" : "埋め込む URL（X・YouTube・Spotify など）", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
             TextField("https://", text: $url)
                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()

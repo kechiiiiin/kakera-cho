@@ -1,0 +1,34 @@
+{
+  "cards" : {
+
+  },
+  "kakera" : [
+    {
+      "body" : "朝いちばんに窓を開けたら、思ったより冷えていた。",
+      "id" : "01M8G1XGR5Z9FH03MGMG5TD9V3",
+      "katachi_id" : "01M8G1XQZ1N3GHFZ1HTWAQMXAM",
+      "show_time" : false,
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T06:40:00+09:00"
+    },
+    {
+      "body" : "散歩の途中で、銀杏がすっかり黄色。",
+      "id" : "01M8G1XHB54BM5AKETFG0MS477",
+      "katachi_id" : "01M8G1XQZ1N3GHFZ1HTWAQMXAM",
+      "show_time" : false,
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T15:05:00+09:00"
+    }
+  ],
+  "katachi" : {
+    "date" : "2026-11-27",
+    "description" : "",
+    "id" : "01M8G1XQZ1N3GHFZ1HTWAQMXAM",
+    "title" : "",
+    "updated_at" : "2026-11-28T12:00:00+09:00"
+  },
+  "nikki" : null,
+  "published_ids" : [
+
+  ]
+}

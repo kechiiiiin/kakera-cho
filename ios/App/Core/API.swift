@@ -147,6 +147,28 @@ private struct DaySearchEnvelope: Decodable { let kakera: [KakeraHit]?; let plac
 private struct HiddenEnvelope: Decodable { struct Row: Decodable { let kind: String; let ref: String; let date: String }; let hidden: [Row] }
 private struct MaterialLinkEnvelope: Decodable { struct Row: Decodable { let kakeraId: String; let materialRef: String }; let links: [Row] }
 private struct PhotoUploaded: Decodable { let key: String; let url: String }
+/// GET /api/kakera の photos（写真の URL → 幅・高さ）。⚠️ キーが URL なので snake_case 変換を通さない decoder で読む
+private struct PhotoSizesEnvelope: Decodable { let photos: [String: PhotoSize]? }
+struct PhotoSize: Codable, Hashable { let w: Double; let h: Double }
+
+/// 写真の縦横比（高さ÷幅）の覚え。書く欄が画像を読み込む前に、最終の高さで場所を空けるために使う。
+/// 入り口は2つ: GET /api/kakera の photos（既にある写真・R2 の customMetadata）と、上げる前に手元の JPEG で測った寸法
+final class PhotoSizes: @unchecked Sendable {
+    static let shared = PhotoSizes()
+    private let lock = NSLock()
+    private var aspects: [String: Double] = [:]
+
+    func remember(_ url: String, width: Double, height: Double) {
+        guard width > 0, height > 0 else { return }
+        lock.lock(); defer { lock.unlock() }
+        aspects[url] = height / width
+    }
+
+    func aspect(_ url: String) -> Double? {
+        lock.lock(); defer { lock.unlock() }
+        return aspects[url]
+    }
+}
 private struct KatachiListEnvelope: Decodable { let katachi: [KatachiSummary] }
 private struct DetailEnvelope: Decodable {
     let katachi: Katachi
@@ -188,11 +210,28 @@ final class API: @unchecked Sendable {
         return d
     }()
 
+    #if DEBUG
+    /// 検査だけ: 録った応答を返す URLProtocol（App/Debug/FixtureAPI.swift）。App/Debug/Scenes.swift が最初の API.shared より前に入れる。
+    /// 呼び出し側は変えない（同じ API.shared・同じ URL のまま、通信の下で差し替わる）
+    nonisolated(unsafe) static var debugProtocolClasses: [AnyClass] = []
+    #endif
+
     private init() {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60 // 写真を上げるときは遅い回線だと時間がかかる
         config.waitsForConnectivity = false
+        #if DEBUG
+        if !Self.debugProtocolClasses.isEmpty {
+            config.protocolClasses = Self.debugProtocolClasses + (config.protocolClasses ?? [])
+        }
+        #endif
         session = URLSession(configuration: config)
+    }
+
+    /// 応答の photos（写真の寸法）を覚える。無い・読めないときは何もしない（古いサーバ・寸法の無い古い写真）
+    private func rememberPhotoSizes(_ data: Data) {
+        guard let photos = (try? JSONDecoder().decode(PhotoSizesEnvelope.self, from: data))?.photos else { return }
+        for (url, size) in photos { PhotoSizes.shared.remember(url, width: size.w, height: size.h) }
     }
 
     func isConfigured(_ s: Service) -> Bool {
@@ -206,6 +245,7 @@ final class API: @unchecked Sendable {
     /// cards は本文の中の URL のリンクカード（正規化 URL → カード）。⚠️ キーが URL なので snake_case 変換を通さない別の decoder で読む
     func kakera(on day: String) async throws -> (kakera: [Kakera], cards: LinkCards) {
         let data = try await raw(.kakera, "GET", "/api/kakera", query: [URLQueryItem(name: "date", value: day)])
+        rememberPhotoSizes(data)
         do {
             let list = try decoder.decode(KakeraList.self, from: data)
             let cards = (try? JSONDecoder().decode(CardsEnvelope.self, from: data))?.cards ?? [:]
@@ -316,8 +356,10 @@ final class API: @unchecked Sendable {
         _ = try await raw(.kakera, "DELETE", "/api/timeline-hidden", query: [URLQueryItem(name: "kind", value: kind), URLQueryItem(name: "ref", value: ref)])
     }
 
-    /// 写真（JPEG）を上げる。戻りは本文に書く相対 URL（/api/photo/kakera/...）。Web 版と同じ multipart の形
+    /// 写真（JPEG）を上げる。戻りは本文に書く相対 URL（/api/photo/kakera/...）。Web 版と同じ multipart の形。
+    /// 手元の JPEG の寸法が分かれば、上げる前に覚えておき（書く欄が読み込みを待たずに高さを決める）、width・height も添える
     func uploadPhoto(jpeg: Data, kakeraId: String, writtenAt: String, n: Int) async throws -> String {
+        let size = ImageSize.of(jpeg)
         let boundary = "kakera-\(UUID().uuidString)"
         var body = Data()
         func field(_ name: String, _ value: String) {
@@ -329,9 +371,14 @@ final class API: @unchecked Sendable {
         field("kakera_id", kakeraId)
         field("written_at", writtenAt)
         field("n", String(n))
+        if let size {
+            field("width", String(size.width))
+            field("height", String(size.height))
+        }
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         let data = try await raw(.kakera, "POST", "/api/photo", body: body, contentType: "multipart/form-data; boundary=\(boundary)")
         guard let r = try? decoder.decode(PhotoUploaded.self, from: data) else { throw APIError.transport("応答を読めませんでした") }
+        if let size { PhotoSizes.shared.remember(r.url, width: Double(size.width), height: Double(size.height)) }
         return r.url
     }
 
@@ -358,6 +405,7 @@ final class API: @unchecked Sendable {
     /// まだかたちになっていないかけら（新しい順）と、その中の URL のカード
     func nagare() async throws -> (kakera: [Kakera], cards: LinkCards) {
         let data = try await raw(.kakera, "GET", "/api/kakera", query: [URLQueryItem(name: "unassigned", value: "1")])
+        rememberPhotoSizes(data)
         guard let list = try? decoder.decode(KakeraList.self, from: data) else { throw APIError.transport("応答を読めませんでした") }
         return (list.kakera, cardsIn(data))
     }

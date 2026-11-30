@@ -1,0 +1,144 @@
+{
+  "assemble_error" : null,
+  "assembled" : {
+    "bodies" : [
+      {
+        "seg" : "01M8G1XGR5Z9FH03MGMG5TD9V3",
+        "text" : "朝いちばんに窓を開けたら、思ったより冷えていた。",
+        "time_head" : null
+      },
+      {
+        "seg" : "01M8G1XHB54BM5AKETFG0MS477",
+        "text" : "散歩の途中で、銀杏がすっかり黄色。",
+        "time_head" : null
+      }
+    ],
+    "description" : "",
+    "title" : ""
+  },
+  "cannot_export" : false,
+  "choices" : [
+
+  ],
+  "composed_empty" : false,
+  "counts" : {
+    "dict" : 0,
+    "edit" : 0,
+    "exc" : 0,
+    "reject" : 0
+  },
+  "dict_empty" : true,
+  "doc_revs" : [
+    {
+      "doc_id" : "01M8PKB4ZT61RTER676700K9MV",
+      "rev" : "01M8PKB4ZQRH0Y4YG5YPZWT469"
+    },
+    {
+      "doc_id" : "01M8PKB502259JNX9QFW9VF6ND",
+      "rev" : "01M8PKB502XZ44YSXKPQEEHH7H"
+    },
+    {
+      "doc_id" : "01M8PKB50D54JAMPQ7Z07WAST1",
+      "rev" : "01M8PKB50DS0KGE7M63S23S68G"
+    }
+  ],
+  "lost_notes" : [
+
+  ],
+  "markdown" : "---\ntitle: \"2026-11-27\"\npubDate: 2026-11-27\ntags: []\ndraft: false\n---\n\n朝いちばんに窓を開けたら、思ったより冷えていた。\n\n---\n\n散歩の途中で、銀杏がすっかり黄色。\n",
+  "photo_count" : {
+    "hidden" : 0,
+    "shown" : 0
+  },
+  "rejects" : [
+
+  ],
+  "segs" : [
+    {
+      "empty" : false,
+      "error" : null,
+      "has_pub" : false,
+      "kakera_id" : null,
+      "label" : "タイトル",
+      "num" : 0,
+      "original" : null,
+      "photo_keys" : [
+
+      ],
+      "raw_text" : "",
+      "seg" : "title",
+      "spans" : [
+
+      ],
+      "stale" : false,
+      "text" : "",
+      "time" : null,
+      "time_head" : null,
+      "tokens" : [
+
+      ]
+    },
+    {
+      "empty" : false,
+      "error" : null,
+      "has_pub" : false,
+      "kakera_id" : "01M8G1XGR5Z9FH03MGMG5TD9V3",
+      "label" : "かけら 1",
+      "num" : 1,
+      "original" : null,
+      "photo_keys" : [
+
+      ],
+      "raw_text" : "朝いちばんに窓を開けたら、思ったより冷えていた。",
+      "seg" : "01M8G1XGR5Z9FH03MGMG5TD9V3",
+      "spans" : [
+
+      ],
+      "stale" : false,
+      "text" : "朝いちばんに窓を開けたら、思ったより冷えていた。",
+      "time" : "06:40",
+      "time_head" : null,
+      "tokens" : [
+        {
+          "end" : 24,
+          "kind" : "text",
+          "start" : 0
+        }
+      ]
+    },
+    {
+      "empty" : false,
+      "error" : null,
+      "has_pub" : false,
+      "kakera_id" : "01M8G1XHB54BM5AKETFG0MS477",
+      "label" : "かけら 2",
+      "num" : 2,
+      "original" : null,
+      "photo_keys" : [
+
+      ],
+      "raw_text" : "散歩の途中で、銀杏がすっかり黄色。",
+      "seg" : "01M8G1XHB54BM5AKETFG0MS477",
+      "spans" : [
+
+      ],
+      "stale" : false,
+      "text" : "散歩の途中で、銀杏がすっかり黄色。",
+      "time" : "15:05",
+      "time_head" : null,
+      "tokens" : [
+        {
+          "end" : 17,
+          "kind" : "text",
+          "start" : 0
+        }
+      ]
+    }
+  ],
+  "stale_nums" : [
+
+  ],
+  "want_faces" : [
+
+  ]
+}

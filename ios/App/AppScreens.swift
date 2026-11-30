@@ -61,11 +61,9 @@ struct AppScreens: View {
     }
 
     #if DEBUG
-    /// 検査: 起動引数 -kakeraPush read:<id>,assemble:<id>,convert:<id>,nameMap,word:<言葉> で行き先まで開く（スクリーンショット用）
+    /// 検査: 場面が頼んだ行き先（read:<id>・assemble:<id>・convert:<id>・nameMap・word:<言葉>）まで開く（App/Debug/Scenes.swift）
     private func debugPush() async {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-kakeraPush"), args.index(after: i) < args.endIndex else { return }
-        for item in args[args.index(after: i)].split(separator: ",").map(String.init) {
+        for item in SceneRequest.shared.push {
             let p = item.split(separator: ":", maxSplits: 1).map(String.init)
             switch p.first {
             case "read": nav.push(.read(p[1]))

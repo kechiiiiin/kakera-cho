@@ -1,0 +1,63 @@
+{
+  "cards" : {
+
+  },
+  "kakera" : [
+    {
+      "body" : "朝いちばんに窓を開けたら、思ったより冷えていた。",
+      "id" : "01M8G1XGR5Z9FH03MGMG5TD9V3",
+      "katachi_id" : "01M8G1XQZ1N3GHFZ1HTWAQMXAM",
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T06:40:00+09:00"
+    },
+    {
+      "body" : "短いけれど、冬の朝の空気がそのまま書いてあった。",
+      "id" : "01M8G1XK0000000000000000C1",
+      "katachi_id" : null,
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T08:20:00+09:00"
+    },
+    {
+      "body" : "仕事の打ち合わせ。資料は前の晩にまとめておいた。",
+      "id" : "01M8G1XH1YSFVDKWBZZK05NHMQ",
+      "katachi_id" : null,
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T09:15:00+09:00"
+    },
+    {
+      "body" : "昼ごはんは近所の定食屋。",
+      "id" : "01M8G1XEC4HFJVSTPRR6VTB2H8",
+      "katachi_id" : null,
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T12:30:00+09:00"
+    },
+    {
+      "body" : "晴れていて、洗濯物がよく乾いた。",
+      "id" : "01M8G1XK0000000000000000C2",
+      "katachi_id" : null,
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T13:10:00+09:00"
+    },
+    {
+      "body" : "散歩の途中で、銀杏がすっかり黄色。",
+      "id" : "01M8G1XHB54BM5AKETFG0MS477",
+      "katachi_id" : "01M8G1XQZ1N3GHFZ1HTWAQMXAM",
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T15:05:00+09:00"
+    },
+    {
+      "body" : "夕方、駅前の本屋で文庫を二冊。",
+      "id" : "01M8G1XHPEJ0E0CSB63DCNQJTM",
+      "katachi_id" : null,
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T19:45:00+09:00"
+    },
+    {
+      "body" : "寝る前に少しだけ日記の下書き。",
+      "id" : "01M8G1XJ13N9G6JWAMK736NZAG",
+      "katachi_id" : null,
+      "updated_at" : "2026-11-28T12:00:00+09:00",
+      "written_at" : "2026-11-27T23:58:00+09:00"
+    }
+  ]
+}

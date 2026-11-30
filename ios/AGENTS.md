@@ -42,6 +42,7 @@ make down      # 終わったら必ず
 | 写真・予定・材料（読む側） | `Photos.swift`・`Yotei.swift`・`Support.swift` | `make shot` |
 | 選ぶ画面・検索・月 | `PickSheets.swift`・`DaySearch.swift`・`Tsuki.swift` | `make shot` |
 | 設定・共通の部品・色 | `SettingsView.swift`・`Store.swift`・`Theme.swift` | `make shot` |
+| 場面の台帳・録った応答（DEBUG だけ） | `Debug/Scenes.swift`→`Scenes.swift`・`FixtureAPI.swift` | `make snap SCENE=…` |
 
 ## App/Core（画面に依らない決まり・Mac で `make unit`）
 `API.swift`（通信）・`Config.swift`（つなぎ先・トークン）・`Models.swift`（データの形）・`Rules.swift`・`DayPageRules.swift`・`DaySearchRules.swift`・`ChizuRules.swift`・`KisekiRules.swift`・`HoumonRules.swift`・`TsukiRules.swift`・`YoteiRules.swift`・`MaterialTimelineRules.swift`・`PreviewRules.swift`・`PasteRules.swift`（貼り付けの決まり）・`PublishRecovery.swift`・`FaceRules+Jpeg.swift`・`MinatoMaterials.swift`（港の材料）・`Support+Core.swift`・`Markdown.swift`

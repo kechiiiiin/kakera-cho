@@ -74,8 +74,8 @@ struct DayView: View {
             .padding(.bottom, 24)
         }
         #if DEBUG
-        // 検査（make shot）: 起動引数 -kakeraScrollTo map で、読み終えたあとその節まで送る
-        .task { await debugScroll(proxy) }
+        // 検査（make snap・make shot）: 場面が頼んでいれば、読み終えたあとその節まで送る（App/Debug/Scenes.swift）
+        .task { await Scenes.scrollIfAsked(proxy) }
         #endif
         }
     }
@@ -142,21 +142,8 @@ struct DayView: View {
         dayPageWithSheets
             .toastOverlay()
             #if DEBUG
-            .onAppear {
-                // 検査: 起動引数 -kakeraOpen katachi などで、その画面を開いた状態で始める
-                let args = ProcessInfo.processInfo.arguments
-                // 検査: -kakeraResetPhotoAdds で「別の日から足した写真」の印を空にして始める（UI テストを毎回同じ所から）
-                if args.contains("-kakeraResetPhotoAdds") { PhotoAdds.removeAll() }
-                seedEventsIfAsked()
-                if let i = args.firstIndex(of: "-kakeraOpen"), args.index(after: i) < args.endIndex {
-                    web = AppStart(rawValue: args[args.index(after: i)])
-                }
-                // 検査: -kakeraOpenEditor で、新しいかけらを書く画面（EditorView）を開いた状態で始める
-                // （-kakeraDemoPastedPhoto と組み合わせて、貼った直後の見え方を make shot で撮るため）
-                if args.contains("-kakeraOpenEditor") {
-                    draft = .new(at: effectiveEntryAt)
-                }
-            }
+            // 検査: 場面の台帳（App/Debug/Scenes.swift）が頼んだ状態で始める（かたちなどの画面・書く画面を開く・予定を入れる）
+            .onAppear { applySceneRequest() }
             #endif
             .confirmationDialog("このかけらを消しますか（元に戻せません）",
                                 isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
@@ -455,21 +442,21 @@ struct DayView: View {
     }
 
     #if DEBUG
-    private func debugScroll(_ proxy: ScrollViewProxy) async {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-kakeraScrollTo"), args.index(after: i) < args.endIndex else { return }
-        let target = args[args.index(after: i)]
-        try? await Task.sleep(for: .seconds(1.5))
-        withAnimation(nil) { proxy.scrollTo(target, anchor: .top) }
+    /// 検査だけ: 場面が頼んだこと（App/Debug/Scenes.swift の SceneRequest）を、開いたときに1回だけ当てる
+    private func applySceneRequest() {
+        let r = SceneRequest.shared
+        if r.resetPhotoAdds { PhotoAdds.removeAll() }
+        seedEventsIfAsked()
+        if let a = r.openApp { web = a }
+        if r.openEditor { draft = .new(at: effectiveEntryAt) }
     }
     #endif
 
-    /// 検査だけ（DEBUG）: 起動引数 -kakeraSeedEvents YYYY-MM-DD で検証用のカレンダーに予定を入れる
+    /// 検査だけ（DEBUG）: 場面が頼んだ日に、検証用のカレンダーへ予定を入れる（カレンダーを許可した直後にも呼ぶ）
     private func seedEventsIfAsked() {
         #if DEBUG
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-kakeraSeedEvents"), args.index(after: i) < args.endIndex {
-            calendar.seedForTesting(day: args[args.index(after: i)])
+        if let d = SceneRequest.shared.seedEventsDay {
+            calendar.seedForTesting(day: d)
             calendar.load(day)
         }
         #endif

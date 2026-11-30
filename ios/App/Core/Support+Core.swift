@@ -46,23 +46,30 @@ enum JST {
     static var todayKey: String { dayKey(now) }
 
     /// いま。リリースでは Date() そのもの。
-    /// DEBUG だけ: 起動引数 `-kakeraDate YYYY-MM-DD`（または `YYYY-MM-DDTHH:mm`）で「今日」を固定する（make shot・UI テスト用）。
-    /// 時刻を書かなければその日の 21:00 から、起動してからの経過ぶんだけ進む
+    /// DEBUG だけ: 場面の台帳（App/Debug/Scenes.swift）が「今日」を固定する（make snap・make shot）。
+    /// 時刻を書かなければその日の 21:00 から、固定してからの経過ぶんだけ進む
     static var now: Date {
         #if DEBUG
-        if let start = debugNowStart { return start.addingTimeInterval(Date().timeIntervalSince(launchedAt)) }
+        if let start = debugNowStart { return start.addingTimeInterval(Date().timeIntervalSince(debugNowSetAt)) }
         #endif
         return Date()
     }
 
     #if DEBUG
-    private static let launchedAt = Date()
-    private static let debugNowStart: Date? = {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-kakeraDate"), args.index(after: i) < args.endIndex else { return nil }
-        let v = args[args.index(after: i)]
+    nonisolated(unsafe) private static var debugNowStart: Date?
+    nonisolated(unsafe) private static var debugNowSetAt = Date()
+
+    /// 「今日」を固定する（`YYYY-MM-DD` または `YYYY-MM-DDTHH:mm`）。読めなければ何もしない
+    static func fixNow(_ v: String) {
+        guard let d = debugStart(v) else { return }
+        debugNowStart = d
+        debugNowSetAt = Date()
+    }
+
+    /// `YYYY-MM-DD[THH:mm]` → その時刻（時刻が無ければ 21:00）
+    static func debugStart(_ v: String) -> Date? {
         let parts = v.split(separator: "T", maxSplits: 1).map(String.init)
-        guard let r = dayRange(parts[0]) else { return nil }
+        guard let first = parts.first, let r = dayRange(first) else { return nil }
         var minutes = 21 * 60
         if parts.count == 2 {
             let hm = parts[1].split(separator: ":").compactMap { Int($0) }
@@ -70,7 +77,7 @@ enum JST {
             minutes = hm[0] * 60 + hm[1]
         }
         return r.start.addingTimeInterval(TimeInterval(minutes * 60))
-    }()
+    }
     #endif
 
     /// その日の JST 0:00 と翌日 0:00

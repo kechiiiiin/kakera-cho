@@ -4,8 +4,12 @@
 #   make fixture    置いておく検証用の環境を作る（作り直しも同じ・冪等）。ios/build/fixture/ に検証用のかけら帳と港の D1・擬似写真、
 #                   専用のシミュレータ Kakera-Fixture（写真・予定・軌跡入り）。啓輔さんの .wrangler/state には触らない
 #   make dev-up     検証用のかけら帳（:4321）と港（:8793）を裏で立てる（二重には立てない）。make dev-down で止める・make dev-status
+#   make snap SCENE=editor.pasted-photo [AT=0,100,300,1000]
+#                   サーバー不要。差分ビルド → 入れ直し → 録った応答（Fixtures/api）で場面（App/Debug/Scenes.swift）を開き、
+#                   読み込みが済んだ合図でアプリが build/snap/SCENE.png と .json（部品の位置）を書く。AT は操作の後の時間差の連写
+#   make fixtures-record  検証用サーバーを立てて全場面を1回流し、アプリが受けた応答を Fixtures/api に録り直す（擬似データだけ）
 #   make shot DATE=2026-11-27 [NAME=名前] [ARGS="-kakeraScrollTo map"] [WAIT=秒]
-#                   差分ビルド → 入れ直し → 「今日」を DATE にして開き → build/shot-NAME.png。XCUITest は使わない
+#                   本物の検証用サーバー（make dev-up）で1枚。差分ビルド → 入れ直し → 「今日」を DATE にして開き → build/shot-NAME.png
 #   make unit       単体テスト。App/Core（画面に依らない決まり）を Mac で直接 swift test（シミュレータを起こさない・十数秒）。make test も同じ
 #   make down       作業の終わりに必ず。検証用のサーバーとシミュレータを止める（起動したままだとメモリを持ち続ける）
 #   make doctor     Mac の混み具合。ビルドの前にも自動で出る。⚠️ が出たら10分待たずに報告して止まる
@@ -49,7 +53,7 @@ ARCHIVE = build/Kakera.xcarchive
 KC_SERVICE ?= kakera-token
 SECRETS = Secrets.xcconfig
 
-.PHONY: archive-optimized release-optimized fixture dev-up dev-down dev-status down doctor sim-reaper-plist install-sim-reaper uninstall-sim-reaper shot unit unit-sim app \
+.PHONY: snap fixtures-record archive-optimized release-optimized fixture dev-up dev-down dev-status down doctor sim-reaper-plist install-sim-reaper uninstall-sim-reaper shot unit unit-sim app \
 	 generate test fixtures roundtrip sim run-local run-local-minato-prod icon clean archive upload \
 	export-testflight release require-team require-asc-key require-sim FORCE
 
@@ -124,12 +128,26 @@ uninstall-sim-reaper:
 shot: build/.app-built
 	@SIM=$(SIM) DATE="$(DATE)" NAME="$(NAME)" ARGS="$(ARGS)" WAIT="$(WAIT)" scripts/step.sh shot -- scripts/shot.sh
 
+# サーバー無しで場面を撮る（App/Debug/Scenes.swift の台帳・Fixtures/api の録った応答）
+SCENE ?= day
+snap: build/.app-built
+	@SIM=$(SIM) SCENE="$(SCENE)" AT="$(AT)" ARGS="$(ARGS)" scripts/step.sh snap -- scripts/snap.sh
+
+# 録り直し: 検証用サーバー（make fixture の擬似データ）を立てて、全場面をアプリに流し、受けた応答を Fixtures/api に上書きする。
+# 書き込み（かけら・写真の upload・軌跡）は録るときも本物へ流さない。使わなくなった録りは手で消す。終わったら make down
+SCENES = day day.map editor.empty editor.pasted-photo editor.pasted-photo-portrait editor.pasted-photo-wide katachi.read convert
+fixtures-record: build/.app-built
+	@scripts/dev.sh up
+	@for s in $(SCENES); do SIM=$(SIM) SCENE=$$s RECORD=1 scripts/step.sh snap -- scripts/snap.sh || exit 1; done
+	@echo "録りました: $$(find Fixtures/api -type f | wc -l | tr -d ' ') ファイル（Fixtures/api）。実名が無いことを確かめてからコミット"
+
 # 単体テスト（Mac で直接）。ios/Package.swift が App/Core をモジュール Kakera としてビルドし、Tests/ の XCTest を回す
 # （書く欄の往復・モザイクの JPEG・地図のカメラのように UIKit や画面の型に触るものは #if os(iOS) で unit-sim だけ）。
 # --build-system native: 既定の swiftbuild より no-op 11秒→6秒・1行変更 18秒→11秒（2026-11-29 計測）。native が無くなったら外す
 unit:
 	@mkdir -p build
 	@scripts/check-map.sh
+	@scripts/check-scenes.sh
 	@scripts/step.sh unit --nolock -- bash -c 'swift test --build-system native --scratch-path .build > build/unit.log 2>&1'; rc=$$?; \
 	  grep -E "error:|Executed [0-9]+ tests|with [1-9][0-9]* failures" build/unit.log; exit $$rc
 test: unit

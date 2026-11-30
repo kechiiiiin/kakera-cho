@@ -54,7 +54,7 @@ final class CalendarMaterials {
     }
 
     #if DEBUG
-    /// 検査だけ: 起動引数 -kakeraSeedEvents YYYY-MM-DD で、検証用のカレンダー「かけら帳の検証」に予定を入れ直す
+    /// 検査だけ: 場面の台帳（App/Debug/Scenes.swift）が頼んだ日に、検証用のカレンダー「かけら帳の検証」に予定を入れ直す
     /// （終日・時刻つき・場所つき・場所の文字だけ・繰り返し・日をまたぐもの）。ほかのカレンダーには触らない
     func seedForTesting(day: String) {
         guard canRead, let r = JST.dayRange(day) else { return }

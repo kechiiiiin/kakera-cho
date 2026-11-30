@@ -184,13 +184,13 @@ enum KisekiQueue {
         }
     }
 
-    /// 起動引数 -kakeraFakeTrack "名前,点の数,開始(+09:00),分"（繰り返し可）。-kakeraResetTrack で溜まりを空にして始める
-    static func applyLaunchArguments() async {
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-kakeraResetTrack") { reset() }
+    /// 検査だけ: 擬似の軌跡 "名前,点の数,開始(+09:00),分"（繰り返し可）を受ける。reset で溜まりを空にして始める
+    /// （起動引数は App/Debug/Scenes.swift が読んで渡す）
+    static func applyFake(reset resetFirst: Bool, tracks: [String]) async {
+        if resetFirst { reset() }
         var points: [TrackPoint] = []
-        for (i, a) in args.enumerated() where a == "-kakeraFakeTrack" && i + 1 < args.count {
-            let p = args[i + 1].split(separator: ",").map(String.init)
+        for t in tracks {
+            let p = t.split(separator: ",").map(String.init)
             guard p.count == 4, let route = fakeRoutes[p[0]], let n = Int(p[1]), let start = JST.parse(p[2]),
                   let minutes = Double(p[3]) else { continue }
             points += fakeTrack(route, count: n, start: start, minutes: minutes)

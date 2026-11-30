@@ -10,7 +10,6 @@ enum Service: String, CaseIterable {
     var name: String { self == .kakera ? "かけら帳" : "港" }
     fileprivate var infoKey: String { self == .kakera ? "KakeraServerURL" : "MinatoServerURL" }
     fileprivate var debugKey: String { self == .kakera ? "debugKakeraBaseURL" : "debugMinatoBaseURL" }
-    fileprivate var launchFlag: String { self == .kakera ? "-kakeraBaseURL" : "-minatoBaseURL" }
 }
 
 enum ServerConfig {
@@ -22,15 +21,10 @@ enum ServerConfig {
     }
 
     #if DEBUG
-    /// **DEBUG ビルドだけ**: シミュレータでローカルの Worker を見る。
-    /// 起動引数 `-kakeraBaseURL http://127.0.0.1:4321 -minatoBaseURL http://127.0.0.1:8793` を覚える（`-kakeraBaseURL reset` で消す）
-    static func applyLaunchOverride() {
-        let args = ProcessInfo.processInfo.arguments
-        for s in Service.allCases {
-            guard let i = args.firstIndex(of: s.launchFlag), args.index(after: i) < args.endIndex else { continue }
-            let v = args[args.index(after: i)]
-            if v == "reset" { UserDefaults.standard.removeObject(forKey: s.debugKey) } else { UserDefaults.standard.set(v, forKey: s.debugKey) }
-        }
+    /// **DEBUG ビルドだけ**: シミュレータでローカルの Worker を見る。値を覚える（"reset" で消す）。
+    /// つなぎ先の起動引数は App/Debug/Scenes.swift が読んでここへ渡す
+    static func setDebugURL(_ s: Service, _ v: String) {
+        if v == "reset" { UserDefaults.standard.removeObject(forKey: s.debugKey) } else { UserDefaults.standard.set(v, forKey: s.debugKey) }
     }
 
     static func debugURL(_ s: Service) -> URL? {

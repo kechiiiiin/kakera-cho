@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 @testable import Kakera
 
@@ -76,5 +77,48 @@ final class PhotoPreviewRulesTests: XCTestCase {
     func testZeroOrNegativeWidthIsZero() {
         XCTAssertEqual(PhotoPreviewRules.height(width: 0, aspect: 1, visibleHeight: 100), 0)
         XCTAssertEqual(PhotoPreviewRules.height(width: -10, aspect: 1, visibleHeight: 100), 0)
+    }
+}
+
+/// 画像の寸法（ImageSize）と縦横比の覚え（PhotoSizes）。上げる前に縦横比を決め、貼った写真の高さが2回変わらないように
+final class ImageSizeTests: XCTestCase {
+    /// ImageIO で w×h の画像を作る（JPEG・PNG）
+    private func encode(_ w: Int, _ h: Int, type: String) -> Data {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 0.5, green: 0.4, blue: 0.3, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, type as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        return out as Data
+    }
+
+    func testJpegLandscapeAndPortrait() {
+        XCTAssertEqual(ImageSize.of(encode(1600, 1200, type: "public.jpeg"))?.width, 1600)
+        XCTAssertEqual(ImageSize.of(encode(1600, 1200, type: "public.jpeg"))?.height, 1200)
+        let p = ImageSize.of(encode(900, 1600, type: "public.jpeg"))
+        XCTAssertEqual(p?.width, 900)
+        XCTAssertEqual(p?.height, 1600)
+    }
+
+    func testPng() {
+        let s = ImageSize.of(encode(320, 200, type: "public.png"))
+        XCTAssertEqual(s?.width, 320)
+        XCTAssertEqual(s?.height, 200)
+    }
+
+    func testNotAnImage() {
+        XCTAssertNil(ImageSize.of(Data("hello".utf8)))
+        XCTAssertNil(ImageSize.of(Data([0xFF, 0xD8, 0xFF, 0xD9])))
+    }
+
+    func testPhotoSizesRemembersAspect() {
+        PhotoSizes.shared.remember("/api/photo/kakera/2026/11/test_1.jpg", width: 1600, height: 1200)
+        XCTAssertEqual(PhotoSizes.shared.aspect("/api/photo/kakera/2026/11/test_1.jpg") ?? 0, 0.75, accuracy: 0.0001)
+        PhotoSizes.shared.remember("/api/photo/kakera/2026/11/test_2.jpg", width: 0, height: 1200)
+        XCTAssertNil(PhotoSizes.shared.aspect("/api/photo/kakera/2026/11/test_2.jpg"))
     }
 }

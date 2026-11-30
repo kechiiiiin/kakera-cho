@@ -4,6 +4,7 @@ import { ctxOf } from '../../../lib/ctx';
 import { isUlid } from '../../../lib/ulid';
 import { isWrittenAt, normalizeToJst, partsOfWrittenAt } from '../../../lib/time';
 import { photoUrlFor } from '../../../lib/publish/photos';
+import { dimsFromFields, imageDimensions } from '../../../lib/image/dimensions';
 
 export const prerender = false;
 
@@ -17,7 +18,8 @@ const EXT: Record<string, string> = {
 
 /**
  * POST /api/photo — かけらに貼る写真を非公開バケットへ置く。
- * multipart/form-data: file / kakera_id（ULID）/ written_at（+09:00 付き）/ n（何枚目か）
+ * multipart/form-data: file / kakera_id（ULID）/ written_at（+09:00 付き）/ n（何枚目か）/ width・height（任意・画面で測った寸法）
+ * 寸法（画像の先頭から読む。読めなければ添えられた width・height）を customMetadata の w・h に残す（GET /api/kakera の photos が返す）
  * 置き方: kakera/2026/09/12_1432_<ULID>_1.jpg（設計 §10）
  *
  * ⚠️ 公開ドメインに繋がない。閲覧は GET /api/photo/:key が認証の裏からプロキシする。
@@ -60,8 +62,11 @@ export const POST: APIRoute = ({ locals, request }) =>
     // ⚠️ R2 は長さの分からないストリームを受け取らない（file.stream() を渡すと
     //    "Provided readable stream must have a known length" で落ちる）。
     //    上限 20MB なので、素直に全部読んでから渡す。
-    await env.PHOTOS.put(key, await file.arrayBuffer(), {
+    const bytes = await file.arrayBuffer();
+    const dims = imageDimensions(new Uint8Array(bytes)) ?? dimsFromFields(form.get('width'), form.get('height'));
+    await env.PHOTOS.put(key, bytes, {
       httpMetadata: { contentType: type },
+      ...(dims ? { customMetadata: { w: String(dims.w), h: String(dims.h) } } : {}),
     });
 
     return json({ key, url: photoUrlFor(key) }, 201);

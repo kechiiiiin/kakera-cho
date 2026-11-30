@@ -1,0 +1,68 @@
+{
+  "description" : "",
+  "dict_rev" : "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "docs" : [
+    {
+      "basis" : null,
+      "doc_id" : "01M8PKB4ZT61RTER676700K9MV",
+      "kind" : "title",
+      "lost_choices" : [
+
+      ],
+      "refs" : [
+
+      ],
+      "rev" : "01M8PKB4ZQRH0Y4YG5YPZWT469",
+      "seg" : "title",
+      "segments" : [
+
+      ],
+      "stale" : false,
+      "updated_at" : "2026-12-01T01:06:55+09:00"
+    },
+    {
+      "basis" : null,
+      "doc_id" : "01M8PKB502259JNX9QFW9VF6ND",
+      "kind" : "kakera",
+      "lost_choices" : [
+
+      ],
+      "refs" : [
+
+      ],
+      "rev" : "01M8PKB502XZ44YSXKPQEEHH7H",
+      "seg" : "01M8G1XGR5Z9FH03MGMG5TD9V3",
+      "segments" : [
+        {
+          "t" : "朝いちばんに窓を開けたら、思ったより冷えていた。"
+        }
+      ],
+      "stale" : false,
+      "updated_at" : "2026-12-01T01:06:55+09:00"
+    },
+    {
+      "basis" : null,
+      "doc_id" : "01M8PKB50D54JAMPQ7Z07WAST1",
+      "kind" : "kakera",
+      "lost_choices" : [
+
+      ],
+      "refs" : [
+
+      ],
+      "rev" : "01M8PKB50DS0KGE7M63S23S68G",
+      "seg" : "01M8G1XHB54BM5AKETFG0MS477",
+      "segments" : [
+        {
+          "t" : "散歩の途中で、銀杏がすっかり黄色。"
+        }
+      ],
+      "stale" : false,
+      "updated_at" : "2026-12-01T01:06:55+09:00"
+    }
+  ],
+  "entries" : [
+
+  ],
+  "title" : ""
+}

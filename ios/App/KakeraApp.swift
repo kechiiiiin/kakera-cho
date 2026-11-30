@@ -4,13 +4,13 @@ import SwiftUI
 struct KakeraApp: App {
     init() {
         #if DEBUG
-        ServerConfig.applyLaunchOverride()
+        Scenes.configure() // 検査用の起動引数と場面の台帳（App/Debug/Scenes.swift）。最初の API.shared より前に
         #endif
         LaunchConfig.applyIfPresent()
         // 行った場所の自動記録: オンなら訪問の監視を続け、溜まっているものを送る（位置で起こされたときもここを通る）
         Task { @MainActor in
             #if DEBUG
-            await VisitRecorder.shared.applyLaunchArguments()
+            await Scenes.applyFakeLocations()
             #endif
             VisitRecorder.shared.resume()
         }

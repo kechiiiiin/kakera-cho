@@ -1,0 +1,12 @@
+{
+  "links" : [
+    {
+      "kakera_id" : "01M8G1XK0000000000000000C1",
+      "material_ref" : "tayori|item:900001"
+    },
+    {
+      "kakera_id" : "01M8G1XK0000000000000000C2",
+      "material_ref" : "weather|day:2026-11-27"
+    }
+  ]
+}

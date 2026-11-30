@@ -181,17 +181,16 @@ final class VisitRecorder: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     #if DEBUG
-    /// 検査だけ: 起動引数 -kakeraFakeVisit "lat,lng,YYYY-MM-DDTHH:mm:ss+09:00"（繰り返し可）で擬似の訪問を受ける。
-    /// -kakeraResetVisits で溜めたもの・送り済みの鍵を空にして始める
-    func applyLaunchArguments() async {
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-kakeraResetVisits") {
+    /// 検査だけ: 擬似の訪問 "lat,lng,YYYY-MM-DDTHH:mm:ss+09:00"（繰り返し可）と擬似の軌跡を受ける。
+    /// resetVisits で溜めたもの・送り済みの鍵を空にして始める（起動引数は App/Debug/Scenes.swift が読んで渡す）
+    func applyFake(resetVisits: Bool, visits: [String], resetTrack: Bool, tracks: [String]) async {
+        if resetVisits {
             UserDefaults.standard.removeObject(forKey: Self.pendingKey)
             UserDefaults.standard.removeObject(forKey: Self.sentKey)
         }
-        await KisekiQueue.applyLaunchArguments()
-        for (i, a) in args.enumerated() where a == "-kakeraFakeVisit" && i + 1 < args.count {
-            let parts = args[i + 1].split(separator: ",", maxSplits: 2).map(String.init)
+        await KisekiQueue.applyFake(reset: resetTrack, tracks: tracks)
+        for v in visits {
+            let parts = v.split(separator: ",", maxSplits: 2).map(String.init)
             guard parts.count == 3, let lat = Double(parts[0]), let lng = Double(parts[1]), let at = JST.parse(parts[2]) else { continue }
             await receive(arrival: at, coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng))
         }

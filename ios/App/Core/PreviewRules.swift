@@ -54,3 +54,41 @@ enum PhotoPreviewRules {
         return min(byAspect, max(1, visible * visibleHeightCap))
     }
 }
+
+// MARK: - 画像の寸法（上げる前に縦横比を決める）
+
+/// JPEG・PNG の先頭を読んで画素の幅・高さを返す（画像を展開しない）。読めなければ nil。
+/// Web の src/lib/image/dimensions.ts と同じ決まり（SOF の区画・PNG の IHDR）。EXIF の向きは見ない
+/// （アプリが上げる JPEG は JPEG.make が向きを画素に焼き、EXIF を落としている）
+enum ImageSize {
+    static func of(_ data: Data) -> (width: Int, height: Int)? {
+        let b = [UInt8](data.prefix(256 * 1024))
+        if b.count >= 24, b[0] == 0x89, b[1] == 0x50, b[2] == 0x4E, b[3] == 0x47 {
+            let w = Int(b[16]) << 24 | Int(b[17]) << 16 | Int(b[18]) << 8 | Int(b[19])
+            let h = Int(b[20]) << 24 | Int(b[21]) << 16 | Int(b[22]) << 8 | Int(b[23])
+            return w > 0 && h > 0 ? (w, h) : nil
+        }
+        guard b.count >= 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
+        var i = 2
+        while i + 3 < b.count {
+            guard b[i] == 0xFF else { i += 1; continue }
+            var m = b[i + 1]
+            var j = i + 1
+            while m == 0xFF, j + 1 < b.count { j += 1; m = b[j] } // 埋めの FF
+            i = j - 1
+            if m == 0xD8 || m == 0x01 || (0xD0...0xD7).contains(m) { i += 2; continue }
+            if m == 0xD9 || m == 0xDA { return nil } // 画素の前に SOF が無かった
+            guard i + 3 < b.count else { return nil }
+            let len = Int(b[i + 2]) << 8 | Int(b[i + 3])
+            if (0xC0...0xCF).contains(m), m != 0xC4, m != 0xC8, m != 0xCC {
+                guard i + 8 < b.count else { return nil }
+                let h = Int(b[i + 5]) << 8 | Int(b[i + 6])
+                let w = Int(b[i + 7]) << 8 | Int(b[i + 8])
+                return w > 0 && h > 0 ? (w, h) : nil
+            }
+            guard len >= 2 else { return nil }
+            i += 2 + len
+        }
+        return nil
+    }
+}
