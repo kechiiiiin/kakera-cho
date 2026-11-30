@@ -51,7 +51,7 @@ make down                                   # 終わったら必ず
 | 場面の台帳・検査用の起動引数／録った応答の再生（`App/Debug/`・DEBUG だけ） | `Scenes.swift`・`FixtureAPI.swift` | `make snap`・`make unit` |
 
 ## App/Core（画面に依らない決まり・Mac で `make unit`）
-`API.swift`（通信・写真の寸法 PhotoSizes）・`Config.swift`（つなぎ先・トークン）・`Models.swift`（データの形）・`Rules.swift`・`DayPageRules.swift`・`DaySearchRules.swift`・`ChizuRules.swift`・`KisekiRules.swift`・`HoumonRules.swift`・`TsukiRules.swift`・`YoteiRules.swift`・`MaterialTimelineRules.swift`・`PreviewRules.swift`（写真の高さ・画像の寸法 ImageSize）・`PasteRules.swift`（貼り付けの決まり）・`PublishRecovery.swift`・`FaceRules+Jpeg.swift`・`MinatoMaterials.swift`（港の材料）・`Support+Core.swift`・`Markdown.swift`
+`API.swift`（通信・写真の寸法 PhotoSizes）・`Config.swift`（つなぎ先・トークン）・`Models.swift`（データの形）・`Rules.swift`・`DayPageRules.swift`・`DaySearchRules.swift`・`ChizuRules.swift`・`KisekiRules.swift`・`HoumonRules.swift`・`TsukiRules.swift`・`YoteiRules.swift`・`MaterialTimelineRules.swift`・`PreviewRules.swift`（写真の高さ・画像の寸法 ImageSize）・`PasteRules.swift`（貼り付けの決まり）・`PublishRecovery.swift`・`FaceRules+Jpeg.swift`・`MinatoMaterials.swift`（港の材料）・`Support+Core.swift`・`Markdown.swift`・`EditorDocument.swift`（書く欄の本文を文字と塊に分ける・往復一致）
 
 ## 配布（ヘスティアの仕事・担当は流さない）
 `make release`＝Beta（最適化なし・速い）で archive→TestFlight。最適化つきは `make release-optimized`。Apple 側の処理完了は裏で見張り `build/timing.jsonl` に残る。
