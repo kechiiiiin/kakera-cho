@@ -171,6 +171,15 @@ struct EditorView: View {
                 // 新しいかけら（材料からの書きかけも）は開いたらすぐ書けるように
                 editor.start(markdown: draft.body, cards: cards, placeholder: "いま、何が浮かびましたか", focus: isNew)
             }
+            #if DEBUG
+            // 検査専用: 起動引数 -kakeraDemoPastedPhoto で、長押しペースト・写真ボタンと同じ道（uploadAndInsert）を
+            // 見本の画像で通す（貼った直後の見え方を make shot で確かめるため）
+            .task {
+                guard ProcessInfo.processInfo.arguments.contains("-kakeraDemoPastedPhoto") else { return }
+                try? await Task.sleep(for: .milliseconds(400))
+                await editor.demoPasteTestPhoto()
+            }
+            #endif
         }
     }
 

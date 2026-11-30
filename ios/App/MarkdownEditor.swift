@@ -242,9 +242,10 @@ final class MarkdownTextView: UITextView {
     func restyle() {
         guard markedTextRange == nil else { return }
         let width = previewWidth
+        let visible = previewVisibleHeight
         MarkdownStyler.apply(to: textStorage, cards: cards) { [aspects] p in
             switch p {
-            case .photo(let url): return Self.photoHeight(width: width, aspect: aspects[url])
+            case .photo(let url): return Self.photoHeight(width: width, aspect: aspects[url], visibleHeight: visible)
             case .card: return 96
             case .embed: return 78
             }
@@ -258,9 +259,13 @@ final class MarkdownTextView: UITextView {
         max(120, bounds.width - textContainerInset.left - textContainerInset.right - textContainer.lineFragmentPadding * 2)
     }
 
-    static func photoHeight(width: CGFloat, aspect: CGFloat?) -> CGFloat {
-        // 縦長は正方形で切る（Web の .tall-img と同じ考え）。読めるまでは 4:3
-        width * min(aspect ?? 0.75, 1.0)
+    /// 書く欄の見える高さ（キーボードが出ていれば、その分だけ bounds 自体が狭くなる）。写真の高さの上限に使う
+    private var previewVisibleHeight: CGFloat { max(0, bounds.height - textContainerInset.top) }
+
+    /// 写真の行の下に空ける高さ。幅いっぱい・縦横比を保ちつつ、見える高さの上限の内側に収める（貼った直後に画像の上へ
+    /// 大きな空白を作らないため）。決め方そのものは App/Core/PreviewRules.swift（PhotoPreviewRules・単体テストあり）
+    static func photoHeight(width: CGFloat, aspect: CGFloat?, visibleHeight: CGFloat? = nil) -> CGFloat {
+        CGFloat(PhotoPreviewRules.height(width: Double(width), aspect: aspect.map(Double.init), visibleHeight: visibleHeight.map(Double.init)))
     }
 
     private var lastWidth: CGFloat = 0
@@ -283,7 +288,9 @@ final class MarkdownTextView: UITextView {
         guard let tlm = textLayoutManager, let tcm = tlm.textContentManager else { return }
         let text = textStorage.string
         let width = previewWidth
+        let visible = previewVisibleHeight
         var wanted = Set<String>()
+        var maxBottom: CGFloat = 0
         for (n, line) in MarkdownStyler.lines(text, cards: cards).enumerated() {
             guard let p = line.preview else { continue }
             let key = "\(n)|\(line.text)"
@@ -299,7 +306,7 @@ final class MarkdownTextView: UITextView {
             guard let b = bottom else { continue }
             let height: CGFloat
             switch p {
-            case .photo(let url): height = Self.photoHeight(width: width, aspect: aspects[url])
+            case .photo(let url): height = Self.photoHeight(width: width, aspect: aspects[url], visibleHeight: visible)
             case .card: height = 96
             case .embed: height = 78
             }
@@ -312,11 +319,77 @@ final class MarkdownTextView: UITextView {
                 close.accessibilityValue = "\(line.range.location),\(line.range.length)"
                 close.frame.origin.x = max(0, frame.width - 40)
             }
+            maxBottom = max(maxBottom, frame.maxY)
         }
         for (k, v) in overlays where !wanted.contains(k) {
             v.removeFromSuperview()
             overlays[k] = nil
         }
+        // ⚠️ TextKit 2 は欄の末尾が空行（絵の直後のカーソルの行）だと、絵の分の余白（paragraphSpacing）を
+        // contentSize に数えないことがある（グリフが無いので）。絵が scrollRectToVisible で切り詰められてしまうので、
+        // 絵の下端が収まるだけの高さを自分で保証する
+        let needed = maxBottom + textContainerInset.bottom
+        if needed > contentSize.height {
+            contentSize = CGSize(width: bounds.width, height: needed)
+        }
+    }
+
+    /// 入れた（か、ちょうど絵の高さが決まった）直後、カーソルの直前の行の絵（写真・カード・埋め込み）が見える位置まで
+    /// スクロールする。カーソルの前にその種の行が無ければ、カーソルだけが見える位置まで。
+    /// ⚠️ キーボードの入力そのもの（1文字打つなど）は UITextView が自分でカーソルまでスクロールするが、
+    /// insertBlock のような「UITextInput.replace を直接呼ぶ」差し替えではスクロールが起きないため、ここで明示的に行う
+    func revealLastPreviewNearCaret() {
+        setNeedsLayout()
+        layoutIfNeeded()
+        // TextKit 2 は見えている所だけ遅延して並べるので、スクロールする前に本文全体を並べさせて
+        // contentSize を正しくする（でないと新しく入れた絵の分だけ足りないまま＝スクロールできない）
+        if let tlm = textLayoutManager, let tcm = tlm.textContentManager {
+            tlm.ensureLayout(for: tcm.documentRange)
+        }
+        setNeedsLayout()
+        layoutIfNeeded()
+        let caret = selectedRange.location
+        let text = textStorage.string
+        let near = MarkdownStyler.lines(text, cards: cards).enumerated()
+            .filter { $0.element.preview != nil && $0.element.range.location <= caret }
+            .max { $0.element.range.location < $1.element.range.location }
+        var overlayFrame: CGRect?
+        if let (n, line) = near, let view = overlays["\(n)|\(line.text)"] {
+            overlayFrame = view.frame
+        }
+        // ⚠️ カーソルが絵の行のすぐ後ろの「本文の最後の空行」のとき、TextKit 2 はその行に字が1つも無いので
+        // 絵の分の余白（paragraphSpacing）を caretRect に反映しない（カーソルが絵の上に出てしまう）。
+        // typingAttributes の行の余白をその分に広げておくと、次に打つ字も含めて正しい位置に出る
+        if let overlay = overlayFrame, caret == (text as NSString).length {
+            var attrs = typingAttributes
+            let para = (attrs[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? MarkdownStyler.baseParagraph()
+            para.paragraphSpacingBefore = max(para.paragraphSpacingBefore, overlay.minY - textContainerInset.top)
+            attrs[.paragraphStyle] = para
+            typingAttributes = attrs
+        }
+        // 絵（写真・カード・埋め込み）があれば、それが欄の見える高さに収まりきらないときも絵そのものを優先して見せる
+        // （カーソルだけの行まで無理に見せようとすると、絵の上側が隠れてしまうため）。無ければカーソルまで
+        var target: CGRect? = overlayFrame
+        if target == nil, let sel = selectedTextRange {
+            target = caretRect(for: sel.end)
+        }
+        guard let rect = target, rect != .null else {
+            scrollRangeToVisible(selectedRange)
+            return
+        }
+        // ⚠️ scrollRectToVisible は「もう入っている」と判断すると動かないことがあり（絵のすぐ上の、
+        // 記法の薄い字が少し見えたまま残った）、絵があるときは絵の上端を欄の上端近くまで、はっきり送る
+        let wantY: CGFloat = overlayFrame != nil ? rect.minY - 6 : rect.maxY - bounds.height + 6
+        // 絵が本文の最後の方（その下に、押し上げるだけの中身がもう無い）だと、そこまで戻せる余白が contentSize に
+        // 無いことがある。ここだけ一時的に広げる（次の restyle で元の大きさに戻る。見た目には余白は出ない＝
+        // いつも絵のすぐ下が本文の終わりなので、そこまでは誰もスクロールしない）
+        let neededContentHeight = wantY + bounds.height
+        if neededContentHeight > contentSize.height {
+            contentSize = CGSize(width: bounds.width, height: neededContentHeight)
+        }
+        let maxY = max(0, contentSize.height - bounds.height)
+        let newY = max(0, min(wantY, maxY))
+        setContentOffset(CGPoint(x: contentOffset.x, y: newY), animated: false)
     }
 
     private func makeOverlay(_ p: MarkdownStyler.Preview, key: String) -> UIView {
@@ -357,6 +430,9 @@ final class MarkdownTextView: UITextView {
                     if self.aspects[url] != a {
                         self.aspects[url] = a
                         self.restyle()
+                        // 高さが仮の値から実の値に変わって位置がずれるので、挿入直後と同じ直しをもう一度
+                        // （カーソルがまだこの絵の近くにあるときだけ動く。他所を触っていれば何もしない）
+                        self.revealLastPreviewNearCaret()
                     }
                 }
             }
@@ -532,7 +608,8 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
     func orderedList() { toggleLinePrefix(nil, removing: Self.lineMarks) }
     func blockquote() { toggleLinePrefix("> ", removing: Self.lineMarks) }
 
-    /// 行として独立させて入れる（区切り線・埋め込みの URL・写真）。カーソルの行が空ならその行に、空でなければ次の行に
+    /// 行として独立させて入れる（区切り線・埋め込みの URL・写真）。カーソルの行が空ならその行に、空でなければ次の行に。
+    /// 位置・前後の改行の決め方は BlockInsertRules.plan（App/Core・純関数・単体テストあり）
     func insertBlock(_ block: String) {
         commitMarked()
         let s = ns
@@ -541,15 +618,10 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
         var lineText = s.substring(with: line)
         let hadNewline = lineText.hasSuffix("\n")
         if hadNewline { lineText.removeLast() }
-        if lineText.trimmingCharacters(in: .whitespaces).isEmpty {
-            let at = NSRange(location: line.location, length: (lineText as NSString).length)
-            let text = block + (hadNewline ? "" : "\n")
-            replace(at, with: text, select: NSRange(location: line.location + (block as NSString).length + 1, length: 0))
-        } else {
-            let end = line.location + (lineText as NSString).length
-            let text = "\n" + block + (hadNewline ? "" : "\n")
-            replace(NSRange(location: end, length: 0), with: text, select: NSRange(location: end + (text as NSString).length, length: 0))
-        }
+        let plan = BlockInsertRules.plan(lineStart: line.location, lineText: lineText, hadNewline: hadNewline, block: block)
+        replace(plan.replace, with: plan.text, select: plan.select)
+        // 入れた直後は、入れた絵（写真・カード・埋め込み）が見える位置までスクロールする
+        textView.revealLastPreviewNearCaret()
     }
 
     func horizontalRule() { insertBlock("---") }
@@ -620,6 +692,23 @@ final class MarkdownEditorController: NSObject, ObservableObject, UITextViewDele
             await uploadAndInsert(images.count) { i in try JPEG.make(from: images[i]) }
         }
     }
+
+    #if DEBUG
+    /// 検査専用: 長押しペースト・写真ボタンと同じ道（uploadAndInsert）を、見本の画像1枚で通す
+    /// （-kakeraDemoPastedPhoto・make shot で「貼った直後」の見え方を撮るため。既定は横長）
+    func demoPasteTestPhoto(aspect: CGFloat = 1200.0 / 1600.0) async {
+        let size = CGSize(width: 1600, height: 1600 * aspect)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let img = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIColor(hex: 0x8A6A46).setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            UIColor(hex: 0xD8C7A8).setFill()
+            ctx.fill(CGRect(x: size.width * 0.2, y: size.height * 0.25, width: size.width * 0.6, height: size.height * 0.5))
+        }
+        await uploadAndInsert(1) { _ in try JPEG.make(from: img) }
+    }
+    #endif
 
     /// 写真を1枚ずつ JPEG にしてアップロードし、できた URL を写真の記法で本文に足す（pickPhotos・pastePhotos 共通）
     private func uploadAndInsert(_ count: Int, jpeg jpegAt: @escaping (Int) async throws -> Data) async {

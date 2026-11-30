@@ -151,6 +151,11 @@ struct DayView: View {
                 if let i = args.firstIndex(of: "-kakeraOpen"), args.index(after: i) < args.endIndex {
                     web = AppStart(rawValue: args[args.index(after: i)])
                 }
+                // 検査: -kakeraOpenEditor で、新しいかけらを書く画面（EditorView）を開いた状態で始める
+                // （-kakeraDemoPastedPhoto と組み合わせて、貼った直後の見え方を make shot で撮るため）
+                if args.contains("-kakeraOpenEditor") {
+                    draft = .new(at: effectiveEntryAt)
+                }
             }
             #endif
             .confirmationDialog("このかけらを消しますか（元に戻せません）",
