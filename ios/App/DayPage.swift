@@ -70,7 +70,8 @@ struct DayItemRow: View {
         case .yotei(let y):
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .center, spacing: 6) {
-                    Fuda(text: "予定")
+                    // 私用は「予定」（今までどおり）、仕事は「仕事」（控えめに Theme.ink）
+                    if y.yotei.kind == .work { Fuda(text: "仕事", color: Theme.ink) } else { Fuda(text: "予定") }
                     Text(y.yotei.title).font(Theme.gothic(15)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }

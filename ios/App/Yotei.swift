@@ -39,7 +39,7 @@ final class CalendarMaterials {
         let predicate = store.predicateForEvents(withStart: r.start, end: r.end, calendars: nil)
         events = store.events(matching: predicate)
             .filter { $0.endDate > r.start && $0.startDate < r.end } // その日に重なるものだけ（終わりがちょうど 0:00 の予定は前日のもの）
-            .map(Self.yotei)
+            .compactMap(Self.yotei) // カレンダー名が出すリスト（YoteiCalendars）に無いものはここで落とす（地図など他の箇所にも効く）
     }
 
     func requestAccess() async {
@@ -47,10 +47,12 @@ final class CalendarMaterials {
         reload()
     }
 
-    private static func yotei(_ e: EKEvent) -> Yotei {
-        Yotei(ref: Yotei.ref(eventIdentifier: e.eventIdentifier ?? e.calendarItemIdentifier, start: e.startDate),
-              title: (e.title?.isEmpty == false ? e.title! : "（無題の予定）"),
-              start: e.startDate, end: e.endDate, isAllDay: e.isAllDay)
+    /// 出すリストに無いカレンダーの予定は nil（呼び元で落とす）
+    private static func yotei(_ e: EKEvent) -> Yotei? {
+        guard let title = e.calendar?.title, let kind = YoteiCalendars.kind(forCalendarTitle: title) else { return nil }
+        return Yotei(ref: Yotei.ref(eventIdentifier: e.eventIdentifier ?? e.calendarItemIdentifier, start: e.startDate),
+                      title: (e.title?.isEmpty == false ? e.title! : "（無題の予定）"),
+                      start: e.startDate, end: e.endDate, isAllDay: e.isAllDay, kind: kind)
     }
 
     #if DEBUG

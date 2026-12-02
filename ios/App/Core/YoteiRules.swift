@@ -4,6 +4,34 @@ import Foundation
 // Yotei.swift から、画面に依らない決まり・データの形を分けたもの（中身は元のまま）。
 // アプリと Mac の swift test（ios/Package.swift・make unit）の両方がこのファイルをそのまま使う
 
+/// 予定の扱い: 私用（「予定」の札）・仕事（「仕事」の札）。この2つ以外のカレンダーの予定は一覧に出さない
+enum YoteiKind: Hashable {
+    case `private`
+    case work
+}
+
+/// カレンダー名から予定の扱いを決める「出すリスト」。ここに無いカレンダー（優歌・悠・紘・いつまじ・日本の祝日・知らないカレンダーも含む）は一覧に出さない
+enum YoteiCalendars {
+    /// 私用（「予定」の札）
+    static let privateTitles: Set<String> = ["山内家", "啓輔"]
+    /// 仕事（「仕事」の札）。会社アカウントの主カレンダー
+    static let workTitles: Set<String> = ["keisuke.yamauchi@medley.jp"]
+    #if DEBUG
+    /// 検査専用: 検証用カレンダー（seedForTesting）は仕事として出す。リリースビルドには入れない
+    static let debugWorkTitles: Set<String> = ["かけら帳の検証"]
+    #endif
+
+    /// カレンダー名から扱いを決める。該当なし（出すリストに無い）なら nil（一覧に出さない）
+    static func kind(forCalendarTitle title: String) -> YoteiKind? {
+        if privateTitles.contains(title) { return .private }
+        if workTitles.contains(title) { return .work }
+        #if DEBUG
+        if debugWorkTitles.contains(title) { return .work }
+        #endif
+        return nil
+    }
+}
+
 /// 予定の一回分（繰り返し予定は回ごとに別の行）
 struct Yotei: Hashable {
     /// 外す印の ref:「eventIdentifier|その回の開始日時（+09:00）」。繰り返し予定は全回で eventIdentifier が同じなので回の開始で分ける
@@ -12,6 +40,8 @@ struct Yotei: Hashable {
     let start: Date
     let end: Date
     let isAllDay: Bool
+    /// 私用・仕事（カレンダー名から YoteiCalendars.kind で決める）
+    let kind: YoteiKind
 
     static func ref(eventIdentifier: String, start: Date) -> String { "\(eventIdentifier)|\(JST.writtenAt(start))" }
 

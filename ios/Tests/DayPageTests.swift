@@ -38,9 +38,9 @@ final class DayPageTests: XCTestCase {
         XCTAssertEqual(apart.map(\.id), ["kakera-K", "basho-B"])
     }
 
-    private func yotei(_ title: String, _ start: String, _ end: String, allDay: Bool = false) -> Yotei {
+    private func yotei(_ title: String, _ start: String, _ end: String, allDay: Bool = false, kind: YoteiKind = .private) -> Yotei {
         Yotei(ref: Yotei.ref(eventIdentifier: "EV-\(title)", start: date(start)), title: title, start: date(start), end: date(end),
-              isAllDay: allDay)
+              isAllDay: allDay, kind: kind)
     }
 
     func testYoteiRefSeparatesOccurrences() {
@@ -48,6 +48,21 @@ final class DayPageTests: XCTestCase {
         XCTAssertEqual(Yotei.ref(eventIdentifier: "ABC:123", start: date("2026-11-27T07:30:00+09:00")), "ABC:123|2026-11-27T07:30:00+09:00")
         XCTAssertNotEqual(Yotei.ref(eventIdentifier: "ABC:123", start: date("2026-11-27T07:30:00+09:00")),
                           Yotei.ref(eventIdentifier: "ABC:123", start: date("2026-11-28T07:30:00+09:00")))
+    }
+
+    /// カレンダー名の振り分け（出すリスト方式）: 私用（山内家・啓輔）→ .private、仕事（会社の主カレンダー）→ .work、
+    /// それ以外（優歌・悠・紘・いつまじ・日本の祝日・知らないカレンダーも）→ nil（一覧に出さない）
+    func testYoteiCalendarsKindAllowlist() {
+        XCTAssertEqual(YoteiCalendars.kind(forCalendarTitle: "山内家"), .private)
+        XCTAssertEqual(YoteiCalendars.kind(forCalendarTitle: "啓輔"), .private)
+        XCTAssertEqual(YoteiCalendars.kind(forCalendarTitle: "keisuke.yamauchi@medley.jp"), .work)
+        XCTAssertNil(YoteiCalendars.kind(forCalendarTitle: "優歌"))
+        XCTAssertNil(YoteiCalendars.kind(forCalendarTitle: "悠"))
+        XCTAssertNil(YoteiCalendars.kind(forCalendarTitle: "紘"))
+        XCTAssertNil(YoteiCalendars.kind(forCalendarTitle: "いつまじ"))
+        XCTAssertNil(YoteiCalendars.kind(forCalendarTitle: "日本の祝日"))
+        // 知らないカレンダーも出さない（出すリストに無ければ既定で落とす）
+        XCTAssertNil(YoteiCalendars.kind(forCalendarTitle: "よく分からないカレンダー"))
     }
 
     func testYoteiAcrossDays() {
@@ -119,7 +134,7 @@ final class DayPageTests: XCTestCase {
 
     func testPinsNumberRowsWithCoordinatesInListOrderAndSkipYotei() {
         let yoteiItem = Yotei(ref: "EV-a|x", title: "会議", start: date("2026-11-27T10:00:00+09:00"), end: date("2026-11-27T11:00:00+09:00"),
-                               isAllDay: false)
+                               isAllDay: false, kind: .private)
         let items = DayPage.merge(
             kakera: [kakera("K", "2026-11-27T08:00:00+09:00")],
             basho: [bashoAt("B1", "2026-11-27T07:00:00+09:00", 35.0, 139.0), bashoAt("B2", "2026-11-27T12:00:00+09:00", nil, nil),

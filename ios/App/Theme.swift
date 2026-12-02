@@ -235,18 +235,22 @@ struct LinkButtonStyle: ButtonStyle {
 
 // MARK: - 札（丸い札）
 
-/// 丸い札（「予定」「場所」「日記あり」など）。1pt の罫の枠と小さな字。accent なら朱の枠と字
+/// 丸い札（「予定」「場所」「日記あり」など）。1pt の罫の枠と小さな字。accent なら朱の枠と字。
+/// color を渡せば既定（muted／accent）の代わりにその色で統一する（例: 仕事の札は控えめに Theme.ink）
 struct Fuda: View {
     let text: String
     var accent = false
     var size: CGFloat = 10
+    var color: Color? = nil
+
+    private var tint: Color { color ?? (accent ? Theme.accent : Theme.muted) }
 
     var body: some View {
         Text(text).font(Theme.gothic(size, weight: .medium))
-            .foregroundStyle(accent ? Theme.accent : Theme.muted)
+            .foregroundStyle(tint)
             .lineLimit(1).fixedSize()
             .padding(.horizontal, 7).padding(.vertical, 1.5)
-            .overlay(Capsule().strokeBorder(accent ? Theme.accent : Theme.line, lineWidth: Theme.hairline))
+            .overlay(Capsule().strokeBorder(color == nil ? (accent ? Theme.accent : Theme.line) : tint, lineWidth: Theme.hairline))
     }
 }
 
