@@ -1,6 +1,6 @@
 # かけら帳 iOS — 担当用の地図（80行以内・`make unit` が App/ の全 .swift の載り漏れと起動引数の散らばりを検査する）
 
-全画面 SwiftUI（WebView 不使用）。API は Web 版と共有（Worker `:4321`・港 `:8793`）。仕様の経緯は vault `hestia/projects/blog-cms-design/かけら帳・引き継ぎ.md`。作業は `cd ~/work/kakera-cho/ios`。
+全画面 SwiftUI（WebView 不使用）。API は Web 版と共有（Worker `:4321`・港 `:8793`）。仕様の経緯は vault `hestia/projects/かけら帳・引き継ぎ.md`。作業は `cd ~/work/kakera-cho/ios`。
 
 ## 守ること
 - **本体の作業ツリーで作業（worktree を使わない）**。iOS のビルドを伴う担当は Mac 全体で同時に1人（`build/ios-build.lock` が順番待ちにする）
